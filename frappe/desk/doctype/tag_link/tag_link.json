@@ -77,7 +77,6 @@
   }
  ],
  "read_only": 1,
- "sort_field": "creation",
- "sort_order": "DESC",
- "states": []
+ "sort_field": "modified",
+ "sort_order": "DESC"
 }

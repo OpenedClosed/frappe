@@ -3,10 +3,12 @@
 import hashlib
 
 import frappe
-from frappe.tests import IntegrationTestCase
+from frappe.tests.utils import FrappeTestCase
+
+test_records = []
 
 
-class TestTransactionLog(IntegrationTestCase):
+class TestTransactionLog(FrappeTestCase):
 	def test_validate_chaining(self):
 		frappe.get_doc(
 			{

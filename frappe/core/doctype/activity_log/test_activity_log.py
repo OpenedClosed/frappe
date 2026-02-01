@@ -4,10 +4,10 @@ import time
 
 import frappe
 from frappe.auth import CookieManager, LoginManager
-from frappe.tests import IntegrationTestCase
+from frappe.tests.utils import FrappeTestCase
 
 
-class TestActivityLog(IntegrationTestCase):
+class TestActivityLog(FrappeTestCase):
 	def setUp(self) -> None:
 		frappe.set_user("Administrator")
 

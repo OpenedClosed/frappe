@@ -25,7 +25,6 @@
   "float_precision",
   "currency_precision",
   "rounding_method",
-  "show_absolute_datetime_in_timeline",
   "permissions",
   "apply_strict_user_permissions",
   "column_break_21",
@@ -37,6 +36,7 @@
   "column_break_txqh",
   "deny_multiple_sessions",
   "disable_user_pass_login",
+  "max_signups_allowed_per_hour",
   "login_methods_section",
   "allow_login_using_mobile_number",
   "allow_login_using_user_name",
@@ -81,6 +81,7 @@
   "allow_guests_to_upload_files",
   "force_web_capture_mode_for_uploads",
   "strip_exif_metadata_from_uploaded_images",
+  "delete_background_exported_reports_after",
   "column_break_uqma",
   "allowed_file_extensions",
   "app_tab",
@@ -89,7 +90,6 @@
   "system_updates_section",
   "disable_system_update_notification",
   "disable_change_log_notification",
-  "hide_empty_read_only_fields",
   "backups_tab",
   "sec_backup_limit",
   "backup_limit",
@@ -105,9 +105,7 @@
   "allow_error_traceback",
   "enable_telemetry",
   "search_section",
-  "link_field_results_limit",
-  "api_logging_section",
-  "log_api_requests"
+  "link_field_results_limit"
  ],
  "fields": [
   {
@@ -282,7 +280,7 @@
   },
   {
    "default": "1",
-   "description": "If enabled, the password strength will be enforced based on the Minimum Password Score value. A value of 1 being very weak and 4 being very strong.",
+   "description": "If enabled, the password strength will be enforced based on the Minimum Password Score value. A value of 2 being medium strong and 4 being very strong.",
    "fieldname": "enable_password_policy",
    "fieldtype": "Check",
    "label": "Enable Password Policy"
@@ -293,7 +291,7 @@
    "fieldname": "minimum_password_score",
    "fieldtype": "Select",
    "label": "Minimum Password Score",
-   "options": "1\n2\n3\n4"
+   "options": "2\n3\n4"
   },
   {
    "fieldname": "brute_force_security",
@@ -618,7 +616,7 @@
   {
    "fieldname": "updates_tab",
    "fieldtype": "Tab Break",
-   "label": "Display"
+   "label": "Updates"
   },
   {
    "fieldname": "backups_tab",
@@ -668,6 +666,13 @@
    "label": "Store Attached PDF Document"
   },
   {
+   "depends_on": "login_with_email_link",
+   "description": "You can set a high value here if multiple users will be logging in from the same network.",
+   "fieldname": "rate_limit_email_link_login",
+   "fieldtype": "Int",
+   "label": "Rate limit for email link login"
+  },
+  {
    "fieldname": "app_tab",
    "fieldtype": "Tab Break",
    "label": "App"
@@ -677,13 +682,6 @@
    "fieldname": "default_app",
    "fieldtype": "Select",
    "label": "Default App"
-  },
-  {
-   "depends_on": "login_with_email_link",
-   "description": "You can set a high value here if multiple users will be logging in from the same network.",
-   "fieldname": "rate_limit_email_link_login",
-   "fieldtype": "Int",
-   "label": "Rate limit for email link login"
   },
   {
    "default": "0",
@@ -697,12 +695,6 @@
    "fieldtype": "Link",
    "label": "Currency",
    "options": "Currency"
-  },
-  {
-   "default": "1",
-   "fieldname": "hide_empty_read_only_fields",
-   "fieldtype": "Check",
-   "label": "Hide Empty Read-Only Fields"
   },
   {
    "default": "100000",
@@ -727,12 +719,27 @@
    "fieldname": "log_api_requests",
    "fieldtype": "Check",
    "label": "Log API Requests"
+  },
+  {
+   "default": "48",
+   "description": "Defines how long exported reports sent via email are kept in the system. Older files will be automatically deleted.",
+   "fieldname": "delete_background_exported_reports_after",
+   "fieldtype": "Int",
+   "label": "Delete Background Exported Reports After (Hours)",
+   "non_negative": 1
+  },
+  {
+   "default": "300",
+   "fieldname": "max_signups_allowed_per_hour",
+   "fieldtype": "Int",
+   "label": "Max signups allowed per hour",
+   "non_negative": 1
   }
  ],
  "icon": "fa fa-cog",
  "issingle": 1,
  "links": [],
- "modified": "2025-06-05 20:54:53.538436",
+ "modified": "2025-09-03 10:52:38.096662",
  "modified_by": "Administrator",
  "module": "Core",
  "name": "System Settings",
@@ -747,8 +754,7 @@
   }
  ],
  "quick_entry": 1,
- "row_format": "Dynamic",
- "sort_field": "creation",
+ "sort_field": "modified",
  "sort_order": "DESC",
  "states": [],
  "track_changes": 1

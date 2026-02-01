@@ -4,16 +4,8 @@
 	border-bottom: 1px solid var(--border-color);
 	padding: 0;
 	.navbar-brand {
-		margin-right: 15px;
+		margin-right: 0;
 	}
-
-	@include media-breakpoint-up(md) {
-		.navbar-brand {
-			// not shown for full screen
-			display: none;
-		}
-	}
-
 	.navbar-nav {
 		.dropdown-item {
 			padding: 6px 8px !important;
@@ -42,8 +34,8 @@
 
 .navbar-home {
 	img {
-		height: 32px;
-		width: 32px;
+		max-height: 28px;
+		width: auto;
 	}
 }
 

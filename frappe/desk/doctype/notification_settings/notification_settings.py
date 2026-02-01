@@ -18,17 +18,19 @@ class NotificationSettings(Document):
 		from frappe.types import DF
 
 		enable_email_assignment: DF.Check
+		enable_email_energy_point: DF.Check
 		enable_email_event_reminders: DF.Check
 		enable_email_mention: DF.Check
 		enable_email_notifications: DF.Check
 		enable_email_share: DF.Check
 		enable_email_threads_on_assigned_document: DF.Check
 		enabled: DF.Check
+		energy_points_system_notifications: DF.Check
 		seen: DF.Check
 		subscribed_documents: DF.TableMultiSelect[NotificationSubscribedDocument]
 		user: DF.Link | None
-	# end: auto-generated types
 
+	# end: auto-generated types
 	def on_update(self):
 		from frappe.desk.notifications import clear_notification_config
 
@@ -71,7 +73,7 @@ def create_notification_settings(user):
 		_doc.insert(ignore_permissions=True)
 
 
-def toggle_notifications(user: str, enable: bool = False, ignore_permissions=False):
+def toggle_notifications(user: str, enable: bool = False):
 	try:
 		settings = frappe.get_doc("Notification Settings", user)
 	except frappe.DoesNotExistError:
@@ -80,7 +82,7 @@ def toggle_notifications(user: str, enable: bool = False, ignore_permissions=Fal
 
 	if settings.enabled != enable:
 		settings.enabled = enable
-		settings.save(ignore_permissions=ignore_permissions)
+		settings.save()
 
 
 @frappe.whitelist()

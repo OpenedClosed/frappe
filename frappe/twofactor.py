@@ -42,10 +42,12 @@ def toggle_two_factor_auth(state, roles=None):
 
 
 def two_factor_is_enabled(user=None):
-	"""Return True if 2FA is enabled."""
-	enabled = cint(frappe.get_system_settings("enable_two_factor_auth"))
+	"""Returns True if 2FA is enabled."""
+	enabled = int(frappe.db.get_single_value("System Settings", "enable_two_factor_auth") or 0)
 	if enabled:
-		bypass_two_factor_auth = cint(frappe.get_system_settings("bypass_2fa_for_retricted_ip_users"))
+		bypass_two_factor_auth = int(
+			frappe.db.get_single_value("System Settings", "bypass_2fa_for_retricted_ip_users") or 0
+		)
 		if bypass_two_factor_auth and user:
 			user_doc = frappe.get_doc("User", user)
 			restrict_ip_list = (
@@ -96,17 +98,16 @@ def cache_2fa_data(user, token, otp_secret, tmp_id):
 	pwd = frappe.form_dict.get("pwd")
 	verification_method = get_verification_method()
 
-	pipeline = frappe.cache.pipeline()
-
 	# set increased expiry time for SMS and Email
 	if verification_method in ["SMS", "Email"]:
 		expiry_time = frappe.flags.token_expiry or 300
-		pipeline.set(tmp_id + "_token", token, expiry_time)
+		frappe.cache.set(tmp_id + "_token", token)
+		frappe.cache.expire(tmp_id + "_token", expiry_time)
 	else:
 		expiry_time = frappe.flags.otp_expiry or 180
 	for k, v in {"_usr": user, "_pwd": pwd, "_otp_secret": otp_secret}.items():
-		pipeline.set(f"{tmp_id}{k}", v, expiry_time)
-	pipeline.execute()
+		frappe.cache.set(f"{tmp_id}{k}", v)
+		frappe.cache.expire(f"{tmp_id}{k}", expiry_time)
 
 
 def two_factor_is_enabled_for_(user):
@@ -143,7 +144,7 @@ def get_otpsecret_for_(user):
 
 
 def get_verification_method():
-	return frappe.get_system_settings("two_factor_method")
+	return frappe.db.get_single_value("System Settings", "two_factor_method")
 
 
 def confirm_otp_token(login_manager, otp=None, tmp_id=None):
@@ -189,7 +190,7 @@ def confirm_otp_token(login_manager, otp=None, tmp_id=None):
 
 
 def get_verification_obj(user, token, otp_secret):
-	otp_issuer = frappe.get_system_settings("otp_issuer_name")
+	otp_issuer = frappe.db.get_single_value("System Settings", "otp_issuer_name")
 	verification_method = get_verification_method()
 	verification_obj = None
 	if verification_method == "SMS":
@@ -258,7 +259,7 @@ def process_2fa_for_email(user, token, otp_secret, otp_issuer, method="Email"):
 def get_email_subject_for_2fa(kwargs_dict):
 	"""Get email subject for 2fa."""
 	subject_template = _("Login Verification Code from {}").format(
-		frappe.get_system_settings("otp_issuer_name")
+		frappe.db.get_single_value("System Settings", "otp_issuer_name")
 	)
 	return frappe.render_template(subject_template, kwargs_dict)
 
@@ -276,7 +277,7 @@ def get_email_body_for_2fa(kwargs_dict):
 def get_email_subject_for_qr_code(kwargs_dict):
 	"""Get QRCode email subject."""
 	subject_template = _("One Time Password (OTP) Registration Code from {}").format(
-		frappe.get_system_settings("otp_issuer_name")
+		frappe.db.get_single_value("System Settings", "otp_issuer_name")
 	)
 	return frappe.render_template(subject_template, kwargs_dict)
 
@@ -294,7 +295,7 @@ def get_link_for_qrcode(user, totp_uri):
 	key = frappe.generate_hash(length=20)
 	key_user = f"{key}_user"
 	key_uri = f"{key}_uri"
-	lifespan = int(frappe.get_system_settings("lifespan_qrcode_image")) or 240
+	lifespan = int(frappe.db.get_single_value("System Settings", "lifespan_qrcode_image")) or 240
 	frappe.cache.set_value(key_uri, totp_uri, expires_in_sec=lifespan)
 	frappe.cache.set_value(key_user, user, expires_in_sec=lifespan)
 	return get_url(f"/qrcode?k={key}")
@@ -302,11 +303,6 @@ def get_link_for_qrcode(user, totp_uri):
 
 def send_token_via_sms(otpsecret, token=None, phone_no=None):
 	"""Send token as sms to user."""
-
-	send_token_hook_methods = frappe.get_hooks("send_token_via_sms")
-	if send_token_hook_methods:
-		return frappe.get_attr(send_token_hook_methods[-1])(otpsecret, token, phone_no)
-
 	try:
 		from frappe.core.doctype.sms_settings.sms_settings import send_request
 	except Exception:
@@ -415,7 +411,7 @@ def should_remove_barcode_image(barcode):
 	"""Check if it's time to delete barcode image from server."""
 	if isinstance(barcode, str):
 		barcode = frappe.get_doc("File", barcode)
-	lifespan = frappe.get_system_settings("lifespan_qrcode_image") or 240
+	lifespan = frappe.db.get_single_value("System Settings", "lifespan_qrcode_image") or 240
 	if time_diff_in_seconds(get_datetime(), barcode.creation) > int(lifespan):
 		return True
 	return False

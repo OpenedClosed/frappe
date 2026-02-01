@@ -42,7 +42,6 @@ frappe.breadcrumbs = {
 		}
 		this.all[frappe.breadcrumbs.current_page()] = obj;
 		this.update();
-		frappe.app.sidebar.set_active_workspace_item();
 	},
 
 	current_page() {
@@ -68,19 +67,11 @@ frappe.breadcrumbs = {
 				this.set_list_breadcrumb(breadcrumbs);
 				this.set_form_breadcrumb(breadcrumbs, view);
 			} else if (breadcrumbs.doctype && view === "list") {
-				// pass
+				this.set_list_breadcrumb(breadcrumbs);
 			} else if (breadcrumbs.doctype && view == "dashboard-view") {
 				this.set_list_breadcrumb(breadcrumbs);
+				this.set_dashboard_breadcrumb(breadcrumbs);
 			}
-		}
-
-		if (
-			breadcrumbs.workspace &&
-			frappe.workspace_map[breadcrumbs.workspace]?.app &&
-			frappe.workspace_map[breadcrumbs.workspace]?.app != frappe.current_app
-		) {
-			let app = frappe.workspace_map[breadcrumbs.workspace].app;
-			frappe.app.sidebar.apps_switcher.set_current_app(app);
 		}
 
 		this.toggle(true);
@@ -151,36 +142,30 @@ frappe.breadcrumbs = {
 				frappe.boot.module_wise_workspaces[breadcrumbs.module]?.includes(last_workspace)
 			) {
 				breadcrumbs.workspace = last_workspace;
+				return;
 			}
-		} else {
-			// choose from __workspaces
-			const doctype_meta = frappe.get_meta(breadcrumbs.doctype);
-			if (doctype_meta?.__workspaces?.length) {
-				breadcrumbs.workspace = doctype_meta.__workspaces[0];
+		}
+
+		if (breadcrumbs.module) {
+			if (this.module_map[breadcrumbs.module]) {
+				breadcrumbs.module = this.module_map[breadcrumbs.module];
 			}
 
-			if (breadcrumbs.module) {
-				if (this.module_map[breadcrumbs.module]) {
-					breadcrumbs.module = this.module_map[breadcrumbs.module];
-				}
+			breadcrumbs.module_info = frappe.get_module(breadcrumbs.module);
 
-				breadcrumbs.module_info = frappe.get_module(breadcrumbs.module);
-
-				// set workspace
-				if (
-					breadcrumbs.module_info &&
-					frappe.boot.module_wise_workspaces[breadcrumbs.module]
-				) {
-					breadcrumbs.workspace =
-						frappe.boot.module_wise_workspaces[breadcrumbs.module][0];
-				}
+			// set workspace
+			if (
+				breadcrumbs.module_info &&
+				frappe.boot.module_wise_workspaces[breadcrumbs.module]
+			) {
+				breadcrumbs.workspace = frappe.boot.module_wise_workspaces[breadcrumbs.module][0];
 			}
 		}
 	},
 
 	set_list_breadcrumb(breadcrumbs) {
 		const doctype = breadcrumbs.doctype;
-		const doctype_meta = frappe.get_meta(doctype);
+		const doctype_meta = frappe.get_doc("DocType", doctype);
 		if (
 			(doctype === "User" && !frappe.user.has_role("System Manager")) ||
 			doctype_meta?.issingle
@@ -202,16 +187,14 @@ frappe.breadcrumbs = {
 	set_form_breadcrumb(breadcrumbs, view) {
 		const doctype = breadcrumbs.doctype;
 		let docname = frappe.get_route().slice(2).join("/");
-		let doc = frappe.get_doc(doctype, docname);
-
-		if (doc.__islocal) return; // new doc, no breadcrumb required
-
-		let title = frappe.model.get_doc_title(doc);
-
-		if (title == doc.name) return; // title and name are same, don't add breadcrumb
-
+		let docname_title;
+		if (docname.startsWith("new-" + doctype.toLowerCase().replace(/ /g, "-"))) {
+			docname_title = __("New {0}", [__(doctype)]);
+		} else {
+			docname_title = __(docname);
+		}
 		let form_route = `/app/${frappe.router.slug(doctype)}/${encodeURIComponent(docname)}`;
-		this.append_breadcrumb_element(form_route, doc.name);
+		this.append_breadcrumb_element(form_route, docname_title);
 
 		if (view === "form") {
 			let last_crumb = this.$breadcrumbs.find("li").last();

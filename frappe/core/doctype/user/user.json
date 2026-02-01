@@ -26,7 +26,6 @@
   "roles_permissions_tab",
   "sb1",
   "role_profile_name",
-  "role_profiles",
   "roles_html",
   "roles",
   "sb_allow_modules",
@@ -48,7 +47,6 @@
   "desk_settings_section",
   "mute_sounds",
   "desk_theme",
-  "code_editor_type",
   "banner_image",
   "navigation_settings_section",
   "search_bar",
@@ -61,7 +59,6 @@
   "form_sidebar",
   "timeline",
   "dashboard",
-  "show_absolute_datetime_in_timeline",
   "change_password",
   "new_password",
   "logout_all_sessions",
@@ -136,16 +133,14 @@
    "no_copy": 1,
    "oldfieldname": "email",
    "oldfieldtype": "Data",
-   "options": "Email",
-   "reqd": 1
+   "options": "Email"
   },
   {
    "fieldname": "first_name",
    "fieldtype": "Data",
    "label": "First Name",
    "oldfieldname": "first_name",
-   "oldfieldtype": "Data",
-   "reqd": 1
+   "oldfieldtype": "Data"
   },
   {
    "fieldname": "middle_name",
@@ -230,9 +225,9 @@
    "read_only": 1
   },
   {
+   "allow_in_quick_entry": 1,
    "fieldname": "role_profile_name",
    "fieldtype": "Link",
-   "hidden": 1,
    "label": "Role Profile",
    "options": "Role Profile",
    "permlevel": 1
@@ -412,7 +407,7 @@
   },
   {
    "fieldname": "email_signature",
-   "fieldtype": "Text Editor",
+   "fieldtype": "Small Text",
    "label": "Email Signature",
    "no_copy": 1
   },
@@ -725,14 +720,6 @@
    "label": "Onboarding Status"
   },
   {
-   "allow_in_quick_entry": 1,
-   "fieldname": "role_profiles",
-   "fieldtype": "Table MultiSelect",
-   "label": "Role Profiles",
-   "options": "User Role Profile",
-   "permlevel": 1
-  },
-  {
    "description": "If left empty, the default workspace will be the last visited workspace",
    "fieldname": "default_workspace",
    "fieldtype": "Link",
@@ -744,13 +731,6 @@
    "fieldname": "workspace_section",
    "fieldtype": "Section Break",
    "label": "Workspace"
-  },
-  {
-   "default": "vscode",
-   "fieldname": "code_editor_type",
-   "fieldtype": "Select",
-   "label": "Code Editor Type",
-   "options": "vscode\nvim\nemacs"
   },
   {
    "collapsible": 1,
@@ -829,12 +809,6 @@
    "fieldname": "dashboard",
    "fieldtype": "Check",
    "label": "Dashboard"
-  },
-  {
-   "default": "0",
-   "fieldname": "show_absolute_datetime_in_timeline",
-   "fieldtype": "Check",
-   "label": "Show Absolute Datetime in Timeline"
   }
  ],
  "icon": "fa fa-user",
@@ -847,6 +821,11 @@
    "link_fieldname": "user"
   },
   {
+   "group": "Profile",
+   "link_doctype": "Blogger",
+   "link_fieldname": "user"
+  },
+  {
    "group": "Logs",
    "link_doctype": "Access Log",
    "link_fieldname": "user"
@@ -854,6 +833,11 @@
   {
    "group": "Logs",
    "link_doctype": "Activity Log",
+   "link_fieldname": "user"
+  },
+  {
+   "group": "Logs",
+   "link_doctype": "Energy Point Log",
    "link_fieldname": "user"
   },
   {
@@ -888,7 +872,7 @@
   }
  ],
  "make_attachments_public": 1,
- "modified": "2025-06-05 23:55:27.884061",
+ "modified": "2025-10-01 16:26:03.040359",
  "modified_by": "Administrator",
  "module": "Core",
  "name": "User",
@@ -923,7 +907,7 @@
  "row_format": "Dynamic",
  "search_fields": "full_name",
  "show_name_in_global_search": 1,
- "sort_field": "creation",
+ "sort_field": "modified",
  "sort_order": "DESC",
  "states": [],
  "title_field": "full_name",

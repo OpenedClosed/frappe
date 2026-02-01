@@ -4,12 +4,12 @@
 import frappe
 import frappe.share
 from frappe.automation.doctype.auto_repeat.test_auto_repeat import create_submittable_doctype
-from frappe.tests import IntegrationTestCase
+from frappe.tests.utils import FrappeTestCase, change_settings
 
-EXTRA_TEST_RECORD_DEPENDENCIES = ["User"]
+test_dependencies = ["User"]
 
 
-class TestDocShare(IntegrationTestCase):
+class TestDocShare(FrappeTestCase):
 	def setUp(self):
 		self.user = "test@example.com"
 		self.event = frappe.get_doc(
@@ -136,7 +136,7 @@ class TestDocShare(IntegrationTestCase):
 		doctype = "Test DocShare with Submit"
 		create_submittable_doctype(doctype, submit_perms=0)
 
-		submittable_doc = frappe.get_doc(doctype=doctype, test="test docshare with submit").insert()
+		submittable_doc = frappe.get_doc(dict(doctype=doctype, test="test docshare with submit")).insert()
 
 		frappe.set_user(self.user)
 		self.assertFalse(frappe.has_permission(doctype, "submit", user=self.user))
@@ -167,7 +167,7 @@ class TestDocShare(IntegrationTestCase):
 		test_doc.reload()
 		self.assertTrue(test_doc.has_permission("read"))
 
-	@IntegrationTestCase.change_settings("System Settings", {"disable_document_sharing": 1})
+	@change_settings("System Settings", {"disable_document_sharing": 1})
 	def test_share_disabled_add(self):
 		"Test if user loses share access on disabling share globally."
 		frappe.share.add("Event", self.event.name, self.user, share=1)  # Share as admin
@@ -179,7 +179,7 @@ class TestDocShare(IntegrationTestCase):
 			frappe.PermissionError, frappe.share.add, "Event", self.event.name, "test1@example.com"
 		)
 
-	@IntegrationTestCase.change_settings("System Settings", {"disable_document_sharing": 1})
+	@change_settings("System Settings", {"disable_document_sharing": 1})
 	def test_share_disabled_add_with_ignore_permissions(self):
 		frappe.share.add("Event", self.event.name, self.user, share=1)
 		frappe.set_user(self.user)
@@ -192,7 +192,7 @@ class TestDocShare(IntegrationTestCase):
 			"Event", self.event.name, "test1@example.com", flags={"ignore_share_permission": True}
 		)
 
-	@IntegrationTestCase.change_settings("System Settings", {"disable_document_sharing": 1})
+	@change_settings("System Settings", {"disable_document_sharing": 1})
 	def test_share_disabled_set_permission(self):
 		frappe.share.add("Event", self.event.name, self.user, share=1)
 		frappe.set_user(self.user)
@@ -208,7 +208,7 @@ class TestDocShare(IntegrationTestCase):
 			"read",
 		)
 
-	@IntegrationTestCase.change_settings("System Settings", {"disable_document_sharing": 1})
+	@change_settings("System Settings", {"disable_document_sharing": 1})
 	def test_share_disabled_assign_to(self):
 		"""
 		Assigning a document to a user without access must not share the document,

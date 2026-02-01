@@ -38,5 +38,4 @@ class ReportFilter(Document):
 		parenttype: DF.Data
 		wildcard_filter: DF.Check
 	# end: auto-generated types
-
 	pass

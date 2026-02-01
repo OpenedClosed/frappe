@@ -9,23 +9,20 @@
 	background-position: 50% 50%;
 	fill: var(--icon-fill);
 	stroke: var(--icon-stroke);
-	stroke-width: 1.5px;
-	stroke-linecap: round;
-	stroke-linejoin: round;
 }
 
 .es-icon {
 	@extend .icon;
-	// es-icons need to be "filled"
+	// reverse fill and stroke because of the way es icon is drawn
 	fill: var(--icon-stroke);
-	stroke-width: 0;
+	stroke: var(--icon-fill);
 }
 
 /* like icon */
 use.like-icon {
 	--icon-stroke: transparent;
 	cursor: pointer;
-	stroke: var(--icon-stroke);
+	stroke: var(--gray-800);
 }
 
 #icon-file-large {
@@ -45,10 +42,9 @@ use.like-icon {
 }
 
 .liked {
-	.like-icon,
-	.like-icon use {
-		--icon-stroke: var(--invert-neutral);
-		fill: var(--invert-neutral);
+	use.like-icon {
+		--icon-stroke: var(--red-500);
+		fill: var(--icon-stroke);
 	}
 }
 
@@ -74,8 +70,8 @@ use.like-icon {
 }
 
 .icon-xl {
-	width: 40px;
-	height: 40px;
+	width: 75px;
+	height: 75px;
 }
 
 .no-stroke {

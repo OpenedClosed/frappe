@@ -3,7 +3,6 @@ import KanbanSettings from "./kanban_settings";
 frappe.provide("frappe.views");
 
 frappe.views.KanbanView = class KanbanView extends frappe.views.ListView {
-	static full_page = true;
 	static no_sidebar = true;
 
 	static load_last_view() {
@@ -31,7 +30,17 @@ frappe.views.KanbanView = class KanbanView extends frappe.views.ListView {
 			if (!kanbans.length) {
 				return frappe.views.KanbanView.show_kanban_dialog(this.doctype, true);
 			} else if (kanbans.length && frappe.get_route().length !== 4) {
-				return frappe.views.KanbanView.show_kanban_dialog(this.doctype, true);
+				// Try to use the last board the user used, else default to the first available board
+				const last_board = frappe.get_user_settings(this.doctype)["Kanban"]
+					?.last_kanban_board;
+				if (last_board && kanbans.includes(last_board)) {
+					frappe.set_route("List", this.doctype, "Kanban", last_board);
+					return;
+				} else {
+					const first_board = kanbans[0];
+					frappe.set_route("List", this.doctype, "Kanban", first_board.name);
+					return;
+				}
 			} else {
 				this.kanbans = kanbans;
 
@@ -120,8 +129,20 @@ frappe.views.KanbanView = class KanbanView extends frappe.views.ListView {
 		// pass
 	}
 
+	set_result_height() {
+		// pass
+	}
+
+	// toggle_result_area() {
+	// 	this.$result.toggle(this.data.length > 0);
+	// }
+
+	// Исправил: Чтобы пустые доски отображали колонки
 	toggle_result_area() {
-		this.$result.toggle(this.data.length > 0);
+		// Для Kanban доску нужно показывать всегда, даже при 0 карточках
+		if (this.$result && this.$result.length) {
+			this.$result.show();
+		}
 	}
 
 	get_board() {
@@ -141,7 +162,7 @@ frappe.views.KanbanView = class KanbanView extends frappe.views.ListView {
 	}
 
 	setup_view() {
-		if (this.board.columns.filter((col) => col.status !== "Archived").length > 4) {
+		if (this.board.columns.filter((col) => col.status !== "Archived").length > 5) {
 			this.page.container.addClass("full-width");
 		}
 		this.setup_realtime_updates();

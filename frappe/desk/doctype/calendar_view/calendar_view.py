@@ -19,5 +19,4 @@ class CalendarView(Document):
 		start_date_field: DF.Literal[None]
 		subject_field: DF.Literal[None]
 	# end: auto-generated types
-
 	pass

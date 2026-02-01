@@ -62,7 +62,7 @@ class FrappeClient:
 		self.logout()
 
 	def _login(self, username, password):
-		"""Login/start a session. Called internally on init"""
+		"""Login/start a sesion. Called internally on init"""
 		r = self.session.post(
 			self.url,
 			params={"cmd": "login", "usr": username, "pwd": password},
@@ -107,23 +107,12 @@ class FrappeClient:
 			headers=self.headers,
 		)
 
-	def get_list(
-		self,
-		doctype,
-		fields='["name"]',
-		filters=None,
-		limit_start=0,
-		limit_page_length=None,
-		order_by=None,
-		group_by=None,
-	):
-		"""Return list of records of a particular type."""
+	def get_list(self, doctype, fields='["name"]', filters=None, limit_start=0, limit_page_length=None):
+		"""Returns list of records of a particular type"""
 		if not isinstance(fields, str):
 			fields = json.dumps(fields)
 		params = {
 			"fields": fields,
-			"order_by": order_by,
-			"group_by": group_by,
 		}
 		if filters:
 			params["filters"] = json.dumps(filters)
@@ -183,7 +172,7 @@ class FrappeClient:
 		return self.post_request({"cmd": "frappe.client.submit", "doc": frappe.as_json(doc)})
 
 	def get_value(self, doctype, fieldname=None, filters=None):
-		"""Return a value from a document.
+		"""Returns a value form a document
 
 		:param doctype: DocType to be queried
 		:param fieldname: Field to be returned (default `name`)
@@ -222,12 +211,12 @@ class FrappeClient:
 		return self.post_request({"cmd": "frappe.client.cancel", "doctype": doctype, "name": name})
 
 	def get_doc(self, doctype, name="", filters=None, fields=None):
-		"""Return a single remote document.
+		"""Returns a single remote document
 
 		:param doctype: DocType of the document to be returned
 		:param name: (optional) `name` of the document to be returned
 		:param filters: (optional) Filter by this dict if name is not set
-		:param fields: (optional) Fields to be returned, will return everything if not set"""
+		:param fields: (optional) Fields to be returned, will return everythign if not set"""
 		params = {}
 		if filters:
 			params["filters"] = json.dumps(filters)
@@ -380,19 +369,12 @@ class FrappeClient:
 			print(response.text)
 			raise
 
-		if rjson and (rjson.get("exc") or rjson.get("exc_type") or rjson.get("errors")):
+		if rjson and ("exc" in rjson) and rjson["exc"]:
 			try:
-				exception = ""
-				if rjson.get("exc"):
-					exception = json.loads(rjson["exc"])[0]
-				elif rjson.get("exc_type"):  # Just have type available
-					exception = json.loads(rjson["exc_type"])[0]
-				elif errors := rjson.get("errrors"):
-					exception = errors[0].get("exception") or errors[0].get("type")
-
-				exc = "FrappeClient Request Failed\n\n" + exception
+				exc = json.loads(rjson["exc"])[0]
+				exc = "FrappeClient Request Failed\n\n" + exc
 			except Exception:
-				exc = rjson.get("exc")
+				exc = rjson["exc"]
 
 			raise FrappeException(exc)
 		if "message" in rjson:

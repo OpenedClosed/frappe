@@ -6,7 +6,6 @@ import requests
 import frappe
 from frappe.installer import update_site_config
 from frappe.tests.test_api import FrappeAPITestCase, suppress_stdout
-from frappe.tests.utils import toggle_test_mode
 
 authorization_token = None
 
@@ -89,13 +88,7 @@ class TestResourceAPIV2(FrappeAPITestCase):
 	def test_copy_document(self):
 		doc = frappe.get_doc(self.DOCTYPE, self.GENERATED_DOCUMENTS[0])
 
-		# disabled temporarily to assert that `docstatus` is not copied outside of tests
-		toggle_test_mode(False)
-		try:
-			response = self.get(self.resource(self.DOCTYPE, doc.name, "copy"))
-		finally:
-			toggle_test_mode(True)
-
+		response = self.get(self.resource(self.DOCTYPE, doc.name, "copy"))
 		self.assertEqual(response.status_code, 200)
 		data = response.json["data"]
 
@@ -113,7 +106,7 @@ class TestResourceAPIV2(FrappeAPITestCase):
 
 	def test_delete_document(self):
 		doc_to_delete = choice(self.GENERATED_DOCUMENTS)
-		response = self.delete(self.resource(self.DOCTYPE, doc_to_delete), data={"sid": self.sid})
+		response = self.delete(self.resource(self.DOCTYPE, doc_to_delete))
 		self.assertEqual(response.status_code, 202)
 		self.assertDictEqual(response.json, {"data": "ok"})
 
@@ -188,7 +181,7 @@ class TestMethodAPIV2(FrappeAPITestCase):
 
 	def test_shorthand_controller_methods(self):
 		shorthand_response = self.get(self.method("User", "get_all_roles"), {"sid": self.sid})
-		self.assertIn("Website Manager", shorthand_response.json["data"])
+		self.assertIn("Blogger", shorthand_response.json["data"])
 
 		expanded_response = self.get(
 			self.method("frappe.core.doctype.user.user.get_all_roles"), {"sid": self.sid}

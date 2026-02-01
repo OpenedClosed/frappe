@@ -3,15 +3,15 @@
 import json
 
 import frappe
-from frappe.tests import IntegrationTestCase
+from frappe.tests.utils import FrappeTestCase
 from frappe.utils import set_request
 from frappe.website.doctype.web_form.web_form import accept
 from frappe.website.serve import get_response_content
 
-EXTRA_TEST_RECORD_DEPENDENCIES = ["Web Form"]
+test_dependencies = ["Web Form"]
 
 
-class TestWebForm(IntegrationTestCase):
+class TestWebForm(FrappeTestCase):
 	def setUp(self):
 		frappe.conf.disable_website_cache = True
 

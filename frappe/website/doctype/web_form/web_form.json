@@ -33,8 +33,6 @@
   "max_attachment_size",
   "show_attachments",
   "column_break_hhec",
-  "hide_navbar",
-  "hide_footer",
   "allowed_embedding_domains",
   "condition_section",
   "condition_description",
@@ -99,7 +97,7 @@
    "default": "0",
    "fieldname": "is_standard",
    "fieldtype": "Check",
-   "label": "Is standard",
+   "label": "Is Standard",
    "no_copy": 1
   },
   {
@@ -121,27 +119,27 @@
    "depends_on": "login_required",
    "fieldname": "allow_edit",
    "fieldtype": "Check",
-   "label": "Allow editing after submit"
+   "label": "Allow Editing After Submit"
   },
   {
    "default": "0",
    "depends_on": "login_required",
    "fieldname": "allow_multiple",
    "fieldtype": "Check",
-   "label": "Allow multiple responses"
+   "label": "Allow Multiple Responses"
   },
   {
    "default": "0",
    "depends_on": "eval: doc.allow_multiple && doc.login_required",
    "fieldname": "allow_delete",
    "fieldtype": "Check",
-   "label": "Allow delete"
+   "label": "Allow Delete"
   },
   {
    "default": "0",
    "fieldname": "allow_print",
    "fieldtype": "Check",
-   "label": "Allow print"
+   "label": "Allow Print"
   },
   {
    "depends_on": "allow_print",
@@ -155,21 +153,21 @@
    "depends_on": "login_required",
    "fieldname": "allow_comments",
    "fieldtype": "Check",
-   "label": "Allow comments"
+   "label": "Allow Comments"
   },
   {
    "default": "0",
    "depends_on": "login_required",
    "fieldname": "show_attachments",
    "fieldtype": "Check",
-   "label": "Show attachments"
+   "label": "Show Attachments"
   },
   {
    "default": "0",
    "description": "Allow saving if mandatory fields are not filled",
    "fieldname": "allow_incomplete",
    "fieldtype": "Check",
-   "label": "Allow incomplete forms"
+   "label": "Allow Incomplete Forms"
   },
   {
    "fieldname": "introduction_text",
@@ -218,7 +216,7 @@
    "default": "0",
    "fieldname": "show_sidebar",
    "fieldtype": "Check",
-   "label": "Show sidebar"
+   "label": "Show Sidebar"
   },
   {
    "description": "List as [{\"label\": _(\"Jobs\"), \"route\":\"jobs\"}]",
@@ -237,14 +235,14 @@
    "default": "0",
    "fieldname": "apply_document_permissions",
    "fieldtype": "Check",
-   "label": "Apply document permissions"
+   "label": "Apply Document Permissions"
   },
   {
    "default": "0",
    "depends_on": "login_required",
    "fieldname": "show_list",
    "fieldtype": "Check",
-   "label": "Show list"
+   "label": "Show List"
   },
   {
    "depends_on": "eval: doc.login_required && doc.show_list",
@@ -393,18 +391,6 @@
    "label": "Condition JSON"
   },
   {
-   "default": "0",
-   "fieldname": "hide_navbar",
-   "fieldtype": "Check",
-   "label": "Hide navbar"
-  },
-  {
-   "default": "0",
-   "fieldname": "hide_footer",
-   "fieldtype": "Check",
-   "label": "Hide footer"
-  },
-  {
    "description": "Specify the domains or origins that are permitted to embed this form. Enter one domain per line (e.g., https://example.com). If no domains are specified, the form can only be embedded on the same origin.",
    "fieldname": "allowed_embedding_domains",
    "fieldtype": "Small Text",
@@ -445,7 +431,7 @@
    "write": 1
   }
  ],
- "sort_field": "creation",
+ "sort_field": "modified",
  "sort_order": "DESC",
  "states": [],
  "title_field": "title",

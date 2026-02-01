@@ -10,19 +10,17 @@ frappe.request.ajax_count = 0;
 frappe.request.waiting_for_ajax = [];
 frappe.request.logs = {};
 
-frappe.xcall = function (method, params, type, opts = {}) {
+frappe.xcall = function (method, params) {
 	return new Promise((resolve, reject) => {
 		frappe.call({
 			method: method,
 			args: params,
-			type: type || "POST",
 			callback: (r) => {
 				resolve(r.message);
 			},
 			error: (r) => {
 				reject(r?.message);
 			},
-			...opts,
 		});
 	});
 };
@@ -119,11 +117,11 @@ frappe.call = function (opts) {
 		freeze_message: opts.freeze_message,
 		headers: opts.headers || {},
 		error_handlers: opts.error_handlers || {},
+		// show_spinner: !opts.no_spinner,
 		async: opts.async,
 		silent: opts.silent,
 		api_version: opts.api_version,
 		url,
-		cache: opts.cache,
 	});
 };
 
@@ -159,7 +157,6 @@ frappe.request.call = function (opts) {
 					title: __("Not permitted"),
 					indicator: "red",
 					message: xhr.responseJSON._error_message,
-					re_route: true,
 				});
 
 				xhr.responseJSON._server_messages = null;
@@ -272,7 +269,7 @@ frappe.request.call = function (opts) {
 			},
 			opts.headers
 		),
-		cache: window.dev_server ? false : opts.cache || false,
+		cache: false,
 	};
 
 	if (opts.args && opts.args.doctype) {
@@ -640,17 +637,17 @@ frappe.request.report_error = function (xhr, request_opts) {
 };
 
 frappe.request.cleanup_request_opts = function (request_opts) {
-	var doc = (request_opts.args || {}).doc;
+	let doc = (request_opts.args || {}).doc;
 	if (doc) {
 		doc = JSON.parse(doc);
-		$.each(Object.keys(doc), function (i, key) {
-			if (key.indexOf("password") !== -1 && doc[key]) {
-				// mask the password
-				doc[key] = "*****";
-			}
-		});
+		frappe.utils.mask_passwords(doc);
 		request_opts.args.doc = JSON.stringify(doc);
 	}
+
+	if (request_opts.args) {
+		frappe.utils.mask_passwords(request_opts.args);
+	}
+
 	return request_opts;
 };
 

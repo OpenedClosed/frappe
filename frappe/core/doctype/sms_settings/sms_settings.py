@@ -23,7 +23,6 @@ class SMSSettings(Document):
 		sms_gateway_url: DF.SmallText
 		use_post: DF.Check
 	# end: auto-generated types
-
 	pass
 
 
@@ -47,7 +46,7 @@ def validate_receiver_nos(receiver_list):
 
 @frappe.whitelist()
 def get_contact_number(contact_name, ref_doctype, ref_name):
-	"Return mobile number of the given contact."
+	"returns mobile number of the contact"
 	number = frappe.db.sql(
 		"""select mobile_no, phone from tabContact
 		where name=%s
@@ -77,10 +76,6 @@ def send_sms(receiver_list, msg, sender_name="", success_msg=True):
 		"message": frappe.safe_decode(msg).encode("utf-8"),
 		"success_msg": success_msg,
 	}
-
-	send_sms_hook_methods = frappe.get_hooks("send_sms")
-	if send_sms_hook_methods:
-		return frappe.get_attr(send_sms_hook_methods[-1])(receiver_list, msg, sender_name, success_msg)
 
 	if frappe.db.get_single_value("SMS Settings", "sms_gateway_url"):
 		send_via_gateway(arg)

@@ -2,16 +2,18 @@
 # License: MIT. See LICENSE
 
 import frappe
-from frappe.tests import IntegrationTestCase
+from frappe.tests.utils import FrappeTestCase
+
+test_records = frappe.get_test_records("Note")
 
 
-class TestNote(IntegrationTestCase):
+class TestNote(FrappeTestCase):
 	def insert_note(self):
 		frappe.db.delete("Version")
 		frappe.db.delete("Note")
 		frappe.db.delete("Note Seen By")
 
-		return frappe.get_doc(doctype="Note", title="test note", content="test note content").insert()
+		return frappe.get_doc(dict(doctype="Note", title="test note", content="test note content")).insert()
 
 	def test_version(self):
 		note = self.insert_note()

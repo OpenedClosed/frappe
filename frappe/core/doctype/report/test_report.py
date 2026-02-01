@@ -11,15 +11,16 @@ from frappe.custom.doctype.customize_form.customize_form import reset_customizat
 from frappe.desk.query_report import add_total_row, run, save_report
 from frappe.desk.reportview import delete_report
 from frappe.desk.reportview import save_report as _save_report
-from frappe.tests import IntegrationTestCase
+from frappe.tests.utils import FrappeTestCase
 
-EXTRA_TEST_RECORD_DEPENDENCIES = ["User"]
+test_records = frappe.get_test_records("Report")
+test_dependencies = ["User"]
 
 
-class TestReport(IntegrationTestCase):
+class TestReport(FrappeTestCase):
 	@classmethod
 	def setUpClass(cls) -> None:
-		cls.enterClassContext(cls.enable_safe_exec())
+		cls.enable_safe_exec()
 		return super().setUpClass()
 
 	def test_report_builder(self):
@@ -175,11 +176,12 @@ class TestReport(IntegrationTestCase):
 		)
 
 	def test_report_permissions(self):
-		# create role "Test Has Role"
+		frappe.set_user("test@example.com")
+		frappe.db.delete("Has Role", {"parent": frappe.session.user, "role": "Test Has Role"})
+		frappe.db.commit()
 		if not frappe.db.exists("Role", "Test Has Role"):
 			frappe.get_doc({"doctype": "Role", "role_name": "Test Has Role"}).insert(ignore_permissions=True)
 
-		# create report "Test Report"
 		if not frappe.db.exists("Report", "Test Report"):
 			report = frappe.get_doc(
 				{
@@ -194,16 +196,13 @@ class TestReport(IntegrationTestCase):
 		else:
 			report = frappe.get_doc("Report", "Test Report")
 
-		with self.set_user("test@example.com"):
-			# remove role "Test Has Role" from user if found
-			frappe.db.delete("Has Role", {"parent": frappe.session.user, "role": "Test Has Role"})
-			self.assertNotEqual(report.is_permitted(), True)
+		self.assertNotEqual(report.is_permitted(), True)
+		frappe.set_user("Administrator")
 
 	def test_report_custom_permissions(self):
-		# delete custom role if exists
+		frappe.set_user("test@example.com")
 		frappe.db.delete("Custom Role", {"report": "Test Custom Role Report"})
-
-		# create report if not exists
+		frappe.db.commit()  # nosemgrep
 		if not frappe.db.exists("Report", "Test Custom Role Report"):
 			report = frappe.get_doc(
 				{
@@ -218,11 +217,8 @@ class TestReport(IntegrationTestCase):
 		else:
 			report = frappe.get_doc("Report", "Test Custom Role Report")
 
-		# check report is permitted without custom role created
-		with self.set_user("test@example.com"):
-			self.assertEqual(report.is_permitted(), True)
+		self.assertEqual(report.is_permitted(), True)
 
-		# create custom role for report
 		frappe.get_doc(
 			{
 				"doctype": "Custom Role",
@@ -232,9 +228,8 @@ class TestReport(IntegrationTestCase):
 			}
 		).insert(ignore_permissions=True)
 
-		# check report is not permitted with custom role created
-		with self.set_user("test@example.com"):
-			self.assertNotEqual(report.is_permitted(), True)
+		self.assertNotEqual(report.is_permitted(), True)
+		frappe.set_user("Administrator")
 
 	# test for the `_format` method if report data doesn't have sort_by parameter
 	def test_format_method(self):

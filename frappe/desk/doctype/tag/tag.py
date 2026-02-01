@@ -18,7 +18,6 @@ class Tag(Document):
 
 		description: DF.SmallText | None
 	# end: auto-generated types
-
 	pass
 
 
@@ -78,15 +77,15 @@ class DocTags:
 		self.dt = dt
 
 	def get_tag_fields(self):
-		"""Return `tag_fields` property."""
+		"""returns tag_fields property"""
 		return frappe.db.get_value("DocType", self.dt, "tag_fields")
 
 	def get_tags(self, dn):
-		"""Return tag for a particular item."""
+		"""returns tag for a particular item"""
 		return (frappe.db.get_value(self.dt, dn, "_user_tags", ignore=1) or "").strip()
 
 	def add(self, dn, tag):
-		"""Add a new user tag."""
+		"""add a new user tag"""
 		tl = self.get_tags(dn).split(",")
 		if tag not in tl:
 			tl.append(tag)
@@ -95,25 +94,25 @@ class DocTags:
 			self.update(dn, tl)
 
 	def remove(self, dn, tag):
-		"""Remove a user tag."""
+		"""remove a user tag"""
 		tl = self.get_tags(dn).split(",")
 		self.update(dn, filter(lambda x: x.lower() != tag.lower(), tl))
 
 	def remove_all(self, dn):
-		"""Remove all user tags (call before delete)."""
+		"""remove all user tags (call before delete)"""
 		self.update(dn, [])
 
 	def update(self, dn, tl):
-		"""Update the `_user_tag` column in the table."""
+		"""updates the _user_tag column in the table"""
 
 		if not tl:
 			tags = ""
 		else:
 			tl = unique(filter(lambda x: x, tl))
-			tags = ",".join(tl)
+			tags = "," + ",".join(tl)
 		try:
 			frappe.db.set_value(self.dt, dn, "_user_tags", tags, update_modified=False)
-			doc = frappe.get_lazy_doc(self.dt, dn)
+			doc = frappe.get_doc(self.dt, dn)
 			update_tags(doc, tags)
 		except Exception as e:
 			if frappe.db.is_missing_column(e):
@@ -127,15 +126,16 @@ class DocTags:
 				raise
 
 	def setup(self):
-		"""Add the `_user_tags` column if not exists."""
+		"""adds the _user_tags column if not exists"""
 		from frappe.database.schema import add_column
 
 		add_column(self.dt, "_user_tags", "Data")
 
 
 def delete_tags_for_document(doc):
-	"""Delete the Tag Link entry of a document that has been deleted.
-
+	"""
+	Delete the Tag Link entry of a document that has
+	been deleted
 	:param doc: Deleted document
 	"""
 	if not frappe.db.table_exists("Tag Link"):
@@ -145,7 +145,7 @@ def delete_tags_for_document(doc):
 
 
 def update_tags(doc, tags):
-	"""Add tags for documents.
+	"""Adds tags for documents
 
 	:param doc: Document to be added to global tags
 	"""
@@ -177,8 +177,8 @@ def update_tags(doc, tags):
 
 @frappe.whitelist()
 def get_documents_for_tag(tag):
-	"""Search for given text in Tag Link.
-
+	"""
+	Search for given text in Tag Link
 	:param tag: tag to be searched
 	"""
 	# remove hastag `#` from tag

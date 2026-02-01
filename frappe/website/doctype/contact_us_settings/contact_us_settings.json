@@ -5,7 +5,6 @@
  "doctype": "DocType",
  "engine": "InnoDB",
  "field_order": [
-  "disable_contact_us",
   "introduction_section",
   "forward_to_email",
   "heading",
@@ -56,7 +55,6 @@
    "label": "Query Options"
   },
   {
-   "collapsible": 1,
    "fieldname": "address",
    "fieldtype": "Section Break",
    "label": "Address"
@@ -117,12 +115,6 @@
    "fieldname": "skype",
    "fieldtype": "Data",
    "label": "Skype"
-  },
-  {
-   "default": "0",
-   "fieldname": "disable_contact_us",
-   "fieldtype": "Check",
-   "label": "Disable Contact Us Page"
   }
  ],
  "icon": "fa fa-cog",
@@ -145,9 +137,7 @@
    "write": 1
   }
  ],
- "sort_field": "creation",
+ "sort_field": "modified",
  "sort_order": "DESC",
- "states": [],
- "track_changes": 1,
- "track_seen": 1
+ "track_changes": 1
 }

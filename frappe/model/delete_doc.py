@@ -154,7 +154,7 @@ def delete_doc(
 					"frappe.model.delete_doc.delete_dynamic_links",
 					doctype=doc.doctype,
 					name=doc.name,
-					now=frappe.in_test,
+					now=frappe.flags.in_test,
 					enqueue_after_commit=True,
 				)
 
@@ -184,11 +184,13 @@ def add_to_deleted_document(doc):
 	"""Add this document to Deleted Document table. Called after delete"""
 	if doc.doctype != "Deleted Document" and frappe.flags.in_install != "frappe":
 		frappe.get_doc(
-			doctype="Deleted Document",
-			deleted_doctype=doc.doctype,
-			deleted_name=doc.name,
-			data=doc.as_json(),
-			owner=frappe.session.user,
+			dict(
+				doctype="Deleted Document",
+				deleted_doctype=doc.doctype,
+				deleted_name=doc.name,
+				data=doc.as_json(),
+				owner=frappe.session.user,
+			)
 		).db_insert()
 
 
@@ -236,11 +238,15 @@ def update_flags(doc, flags=None, ignore_permissions=False):
 
 def check_permission_and_not_submitted(doc):
 	# permission
-	if not doc.flags.ignore_permissions and frappe.session.user != "Administrator":
-		if doc.doctype == "DocType" and not doc.custom:
-			frappe.throw(_("Only the Administrator can delete a standard DocType."))
-		else:
-			doc.check_permission("delete")
+	if (
+		not doc.flags.ignore_permissions
+		and frappe.session.user != "Administrator"
+		and (not doc.has_permission("delete") or (doc.doctype == "DocType" and not doc.custom))
+	):
+		frappe.msgprint(
+			_("User not allowed to delete {0}: {1}").format(doc.doctype, doc.name),
+			raise_exception=frappe.PermissionError,
+		)
 
 	# check if submitted
 	if doc.meta.is_submittable and doc.docstatus.is_submitted():
@@ -257,7 +263,7 @@ def check_permission_and_not_submitted(doc):
 
 def check_if_doc_is_linked(doc, method="Delete"):
 	"""
-	Raises exception if the given document is linked in another record.
+	Raises excption if the given doc(dt, dn) is linked in another record.
 	"""
 	from frappe.model.rename_doc import get_link_fields
 

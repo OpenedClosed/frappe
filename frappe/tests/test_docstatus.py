@@ -1,14 +1,14 @@
 from frappe.model.docstatus import DocStatus
-from frappe.tests import IntegrationTestCase
+from frappe.tests.utils import FrappeTestCase
 
 
-class TestDocStatus(IntegrationTestCase):
+class TestDocStatus(FrappeTestCase):
 	def test_draft(self):
 		self.assertEqual(DocStatus(0), DocStatus.DRAFT)
 
 		self.assertTrue(DocStatus.DRAFT.is_draft())
-		self.assertFalse(DocStatus.DRAFT.is_cancelled())
 		self.assertFalse(DocStatus.DRAFT.is_submitted())
+		self.assertFalse(DocStatus.DRAFT.is_cancelled())
 
 	def test_submitted(self):
 		self.assertEqual(DocStatus(1), DocStatus.SUBMITTED)

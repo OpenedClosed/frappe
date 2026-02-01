@@ -1,6 +1,8 @@
 const cookie = require("cookie");
-const { get_conf } = require("../../node_utils");
+const request = require("superagent");
 const { get_url } = require("../utils");
+
+const { get_conf } = require("../../node_utils");
 const conf = get_conf();
 
 function authenticate_with_frappe(socket, next) {
@@ -16,8 +18,12 @@ function authenticate_with_frappe(socket, next) {
 		return;
 	}
 
-	if (!socket.request.headers.cookie) {
-		next(new Error("No cookie transmitted."));
+	if (!socket.request.headers.cookie && !socket.request.headers.authorization) {
+		next(
+			new Error(
+				"Missing cookie and authorization header. Either one needed for authentication."
+			)
+		);
 		return;
 	}
 
@@ -28,35 +34,21 @@ function authenticate_with_frappe(socket, next) {
 		next(new Error("No authentication method used. Use cookie or authorization header."));
 		return;
 	}
-	socket.sid = cookies.sid;
-	socket.authorization_header = authorization_header;
 
-	socket.frappe_request = (path, args = {}, opts = {}) => {
-		let query_args = new URLSearchParams(args);
-		if (query_args.toString()) {
-			path = path + "?" + query_args.toString();
-		}
+	let auth_req = request.get(get_url(socket, "/api/method/frappe.realtime.get_user_info"));
+	if (authorization_header) {
+		auth_req = auth_req.set("Authorization", authorization_header);
+	} else if (cookies.sid) {
+		auth_req = auth_req.query({ sid: cookies.sid });
+	}
 
-		let headers = {};
-		if (socket.authorization_header) {
-			headers["Authorization"] = socket.authorization_header;
-		} else if (socket.sid) {
-			headers["Cookie"] = `sid=${socket.sid}`;
-		}
-
-		return fetch(get_url(socket, path), {
-			...opts,
-			headers,
-		});
-	};
-
-	socket
-		.frappe_request("/api/method/frappe.realtime.get_user_info")
-		.then((res) => res.json())
-		.then(({ message }) => {
-			socket.user = message.user;
-			socket.user_type = message.user_type;
-			socket.installed_apps = message.installed_apps;
+	auth_req
+		.type("form")
+		.then((res) => {
+			socket.user = res.body.message.user;
+			socket.user_type = res.body.message.user_type;
+			socket.sid = cookies.sid;
+			socket.authorization_header = authorization_header;
 			next();
 		})
 		.catch((e) => {

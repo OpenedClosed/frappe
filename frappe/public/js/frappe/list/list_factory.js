@@ -31,7 +31,7 @@ frappe.views.ListFactory = class ListFactory extends frappe.views.Factory {
 
 		frappe.views.list_view[me.page_name] = new view_class({
 			doctype: doctype,
-			parent: me.make_page(true, me.page_name, hide_sidebar ? null : "Right"),
+			parent: me.make_page(true, me.page_name, hide_sidebar),
 		});
 
 		me.set_cur_list();

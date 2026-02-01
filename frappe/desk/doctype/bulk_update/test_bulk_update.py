@@ -6,10 +6,10 @@ import time
 import frappe
 from frappe.core.doctype.doctype.test_doctype import new_doctype
 from frappe.desk.doctype.bulk_update.bulk_update import submit_cancel_or_update_docs
-from frappe.tests import IntegrationTestCase, timeout
+from frappe.tests.utils import FrappeTestCase, timeout
 
 
-class TestBulkUpdate(IntegrationTestCase):
+class TestBulkUpdate(FrappeTestCase):
 	@classmethod
 	def setUpClass(cls) -> None:
 		super().setUpClass()

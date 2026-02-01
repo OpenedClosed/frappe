@@ -4,9 +4,6 @@
 	{% include "templates/includes/meta_block.html" %}
 {% endblock %}
 
-{% if hide_navbar %}{% block navbar %}{% endblock %}{% endif %}
-{% if hide_footer %}{% block footer %}{% endblock %}{% endif %}
-
 {% block breadcrumbs %}{% endblock %}
 
 {% block header %}
@@ -46,6 +43,13 @@
 			<!-- submit button -->
 			<button type="submit" class="submit-btn btn btn-primary btn-sm ml-2">{{ _(button_label, context="Button in web form") or _("Submit", context="Button in web form") }}</button>
 		{% endif %}
+		{% if has_delete_permission %}
+			<!-- delete button -->
+			<button type="button" class="delete-btn btn btn-default btn-sm">
+				{{ _("Delete", context="Button in web form") }}
+			</button>
+		{% endif %}
+
 	</div>
 	{% endblock %}
 {% endmacro %}
@@ -163,7 +167,7 @@
 
 {% block script %}
 	<script>
-		frappe.boot = {{ frappe.utils.orjson_dumps(boot, default=frappe.json_handler) }};
+		frappe.boot = {{ boot | json }};
 		frappe._messages = {{ translated_messages }};
 		frappe.web_form_doc = {{ web_form_doc | json }};
 		frappe.reference_doc = {{ reference_doc | json }};

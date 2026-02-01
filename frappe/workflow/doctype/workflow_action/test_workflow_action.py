@@ -2,8 +2,8 @@
 # License: MIT. See LICENSE
 
 # import frappe
-from frappe.tests import IntegrationTestCase
+from frappe.tests.utils import FrappeTestCase
 
 
-class TestWorkflowAction(IntegrationTestCase):
+class TestWorkflowAction(FrappeTestCase):
 	pass

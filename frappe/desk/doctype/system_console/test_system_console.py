@@ -1,13 +1,13 @@
 # Copyright (c) 2020, Frappe Technologies and Contributors
 # License: MIT. See LICENSE
 import frappe
-from frappe.tests import IntegrationTestCase
+from frappe.tests.utils import FrappeTestCase
 
 
-class TestSystemConsole(IntegrationTestCase):
+class TestSystemConsole(FrappeTestCase):
 	@classmethod
 	def setUpClass(cls) -> None:
-		cls.enterClassContext(cls.enable_safe_exec())
+		cls.enable_safe_exec()
 		return super().setUpClass()
 
 	def test_system_console(self):

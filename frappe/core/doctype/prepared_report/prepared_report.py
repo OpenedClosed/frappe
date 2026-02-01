@@ -40,8 +40,8 @@ class PreparedReport(Document):
 		report_end_time: DF.Datetime | None
 		report_name: DF.Data
 		status: DF.Literal["Error", "Queued", "Completed", "Started"]
-	# end: auto-generated types
 
+	# end: auto-generated types
 	@property
 	def queued_by(self):
 		return self.owner
@@ -54,7 +54,7 @@ class PreparedReport(Document):
 	def clear_old_logs(days=30):
 		prepared_reports_to_delete = frappe.get_all(
 			"Prepared Report",
-			filters={"creation": ["<", frappe.utils.add_days(frappe.utils.now(), -days)]},
+			filters={"modified": ["<", frappe.utils.add_days(frappe.utils.now(), -days)]},
 		)
 
 		for batch in frappe.utils.create_batch(prepared_reports_to_delete, 100):
@@ -80,7 +80,6 @@ class PreparedReport(Document):
 			prepared_report=self.name,
 			timeout=timeout or REPORT_TIMEOUT,
 			enqueue_after_commit=True,
-			at_front_when_starved=True,
 		)
 
 	def get_prepared_data(self, with_file_name=False):
@@ -216,7 +215,7 @@ def expire_stalled_report():
 		"Prepared Report",
 		{
 			"status": "Started",
-			"creation": ("<", add_to_date(now(), seconds=-FAILURE_THRESHOLD, as_datetime=True)),
+			"modified": ("<", add_to_date(now(), seconds=-FAILURE_THRESHOLD, as_datetime=True)),
 		},
 		{
 			"status": "Failed",
@@ -242,7 +241,7 @@ def create_json_gz_file(data, dt, dn, report_name):
 		frappe.scrub(report_name), frappe.utils.data.format_datetime(frappe.utils.now(), "Y-m-d-H-M")
 	)
 	encoded_content = frappe.safe_encode(frappe.as_json(data, indent=None, separators=(",", ":")))
-	compressed_content = gzip.compress(encoded_content, compresslevel=5)
+	compressed_content = gzip.compress(encoded_content)
 
 	# Call save() file function to upload and attach the file
 	_file = frappe.get_doc(

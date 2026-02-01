@@ -37,16 +37,22 @@ Cypress.Commands.add("login", (email, password) => {
 	// cy.session clears all localStorage on new login, so we need to retain the last route
 	const session_last_route = window.localStorage.getItem("session_last_route");
 	return cy
-		.session([email, password] || "", () => {
-			return cy.request({
-				url: "/api/method/login",
-				method: "POST",
-				body: {
-					usr: email,
-					pwd: password,
-				},
-			});
-		})
+		.session(
+			[email, password] || "",
+			() => {
+				return cy.request({
+					url: "/api/method/login",
+					method: "POST",
+					body: {
+						usr: email,
+						pwd: password,
+					},
+				});
+			},
+			{
+				cacheAcrossSpecs: true,
+			}
+		)
 		.then(() => {
 			if (session_last_route) {
 				window.localStorage.setItem("session_last_route", session_last_route);
@@ -450,7 +456,7 @@ Cypress.Commands.add("click_menu_button", (name) => {
 
 Cypress.Commands.add("clear_filters", () => {
 	cy.get(".filter-x-button").click({ force: true });
-	cy.wait(1000);
+	cy.wait(500);
 });
 
 Cypress.Commands.add("click_modal_primary_button", (btn_name) => {

@@ -42,11 +42,9 @@ class WebForm(WebsiteGenerator):
 		breadcrumbs: DF.Code | None
 		button_label: DF.Data | None
 		client_script: DF.Code | None
-		condition_json: DF.JSON | None
+		condition: DF.Code | None
 		custom_css: DF.Code | None
 		doc_type: DF.Link
-		hide_footer: DF.Check
-		hide_navbar: DF.Check
 		introduction_text: DF.TextEditor | None
 		is_standard: DF.Check
 		list_columns: DF.Table[WebFormListColumn]
@@ -79,7 +77,10 @@ class WebForm(WebsiteGenerator):
 			self.module = frappe.db.get_value("DocType", self.doc_type, "module")
 
 		in_user_env = not (
-			frappe.flags.in_install or frappe.flags.in_patch or frappe.in_test or frappe.flags.in_fixtures
+			frappe.flags.in_install
+			or frappe.flags.in_patch
+			or frappe.flags.in_test
+			or frappe.flags.in_fixtures
 		)
 		if in_user_env and self.is_standard and not frappe.conf.developer_mode:
 			# only published can be changed for standard web forms
@@ -108,7 +109,7 @@ class WebForm(WebsiteGenerator):
 			frappe.throw(_("Following fields are missing:") + "<br>" + "<br>".join(missing))
 
 	def reset_field_parent(self):
-		"""Convert link fields to select with names as options."""
+		"""Convert link fields to select with names as options"""
 		for df in self.web_form_fields:
 			df.parent = self.doc_type
 
@@ -152,6 +153,9 @@ def get_context(context):
 		else:
 			context.template = "website/doctype/web_form/templates/web_form.html"
 
+		# By default, assume no delete permissions
+		context.has_delete_permission = False
+
 		# check permissions
 		if frappe.form_dict.name:
 			assert isinstance(frappe.form_dict.name, str | int)
@@ -171,6 +175,10 @@ def get_context(context):
 				frappe.throw(
 					_("You don't have the permissions to access this document"), frappe.PermissionError
 				)
+
+			context.has_delete_permission = frappe.has_permission(
+				self.doc_type, "delete", frappe.form_dict.name
+			)
 
 		if frappe.local.path == self.route:
 			path = f"/{self.route}/list" if self.show_list else f"/{self.route}/new"
@@ -275,8 +283,8 @@ def get_context(context):
 			"Cancel",
 			"Discard:Button in web form",
 			"Edit:Button in web form",
-			"See previous responses:Button in web form",
-			"Edit your response:Button in web form",
+			"See previous responses::Button in web form",
+			"Edit your response::Button in web form",
 			"Are you sure you want to discard the changes?",
 			"Mandatory fields required::Error message in web form",
 			"Invalid values for fields::Error message in web form",
@@ -286,22 +294,13 @@ def get_context(context):
 			"Validation Error",
 			"No {0} found",
 			"Create a new {0}",
-			"Camera",
-			"Delete",
 			"Drag and drop files here or upload from",
-			"Following fields have missing values::Error message in web form",
-			"Link",
-			"Load More",
-			"Message",
-			"Missing Values Required:Error message in web form",
 			"My Device",
-			"No comments yet.",
-			"No more items to display",
-			"Set all private",
-			"Set all public",
-			"Start a new discussion",
-			"Upload",
 			"Link",
+			"Camera",
+			"Upload",
+			"Set all public",
+			"Set all private",
 			"Public",
 			"Private",
 			"Optimize",
@@ -434,7 +433,9 @@ def get_context(context):
 			context.reference_doc = frappe.get_doc(self.doc_type, context.doc_name)
 			context.web_form_title = context.title
 			context.title = (
-				strip_html(context.reference_doc.get(context.reference_doc.meta.get_title_field()))
+				strip_html(
+					frappe.cstr(context.reference_doc.get(context.reference_doc.meta.get_title_field()))
+				)
 				or context.doc_name
 			)
 			context.reference_doc.add_seen()
@@ -508,7 +509,7 @@ def get_context(context):
 			return False
 
 		if self.apply_document_permissions:
-			return frappe.get_lazy_doc(doctype, name).has_permission(permtype=ptype)
+			return frappe.get_doc(doctype, name).has_permission(permtype=ptype)
 
 		# owner matches
 		elif frappe.db.get_value(doctype, name, "owner") == frappe.session.user:
@@ -583,7 +584,7 @@ def accept(web_form, data):
 	files = []
 	files_to_delete = []
 
-	web_form = frappe.get_lazy_doc("Web Form", web_form)
+	web_form = frappe.get_doc("Web Form", web_form)
 	doctype = web_form.doc_type
 	user = frappe.session.user
 
@@ -679,7 +680,7 @@ def accept(web_form, data):
 
 @frappe.whitelist()
 def delete(web_form_name: str, docname: str | int):
-	web_form = frappe.get_lazy_doc("Web Form", web_form_name)
+	web_form = frappe.get_doc("Web Form", web_form_name)
 
 	owner = frappe.db.get_value(web_form.doc_type, docname, "owner")
 	if frappe.session.user == owner and web_form.allow_delete:
@@ -690,7 +691,7 @@ def delete(web_form_name: str, docname: str | int):
 
 @frappe.whitelist()
 def delete_multiple(web_form_name: str, docnames):
-	web_form = frappe.get_lazy_doc("Web Form", web_form_name)
+	web_form = frappe.get_doc("Web Form", web_form_name)
 
 	docnames = json.loads(docnames)
 
@@ -716,7 +717,7 @@ def delete_multiple(web_form_name: str, docnames):
 
 
 def check_webform_perm(doctype, name):
-	doc = frappe.get_lazy_doc(doctype, name)
+	doc = frappe.get_doc(doctype, name)
 	if hasattr(doc, "has_webform_permission"):
 		if doc.has_webform_permission():
 			return True
@@ -787,7 +788,7 @@ def get_in_list_view_fields(doctype):
 
 
 def get_link_options(web_form_name, doctype, allow_read_on_all_link_options=False):
-	web_form: WebForm = frappe.get_lazy_doc("Web Form", web_form_name)
+	web_form: WebForm = frappe.get_doc("Web Form", web_form_name)
 
 	if web_form.login_required and frappe.session.user == "Guest":
 		frappe.throw(_("You must be logged in to use this form."), frappe.PermissionError)

@@ -12,6 +12,7 @@ from frappe.utils import cstr, encode
 
 Auth = Table("__Auth")
 
+
 passlibctx = CryptContext(
 	schemes=[
 		"pbkdf2_sha256",
@@ -49,23 +50,17 @@ def get_decrypted_password(doctype, name, fieldname="password", raise_exception=
 
 
 def set_encrypted_password(doctype, name, pwd, fieldname="password"):
-	query = frappe.qb.into(Auth).columns(
-		Auth.doctype, Auth.name, Auth.fieldname, Auth.password, Auth.encrypted
+	query = (
+		frappe.qb.into(Auth)
+		.columns(Auth.doctype, Auth.name, Auth.fieldname, Auth.password, Auth.encrypted)
+		.insert(doctype, name, fieldname, encrypt(pwd), 1)
 	)
 
 	# TODO: Simplify this via aliasing methods in `frappe.qb`
 	if frappe.db.db_type == "mariadb":
-		query = query.insert(doctype, name, fieldname, encrypt(pwd), 1).on_duplicate_key_update(
-			Auth.password, Values(Auth.password)
-		)
-	elif frappe.db.db_type == "sqlite":
-		query = query.insert_or_replace(doctype, name, fieldname, encrypt(pwd), 1)
+		query = query.on_duplicate_key_update(Auth.password, Values(Auth.password))
 	elif frappe.db.db_type == "postgres":
-		query = (
-			query.insert(doctype, name, fieldname, encrypt(pwd), 1)
-			.on_conflict(Auth.doctype, Auth.name, Auth.fieldname)
-			.do_update(Auth.password)
-		)
+		query = query.on_conflict(Auth.doctype, Auth.name, Auth.fieldname).do_update(Auth.password)
 
 	try:
 		query.run()
@@ -114,7 +109,9 @@ def check_password(user, pwd, doctype="User", fieldname="password", delete_track
 
 
 def delete_login_failed_cache(user):
+	frappe.cache.hdel("last_login_tried", user)
 	frappe.cache.hdel("login_failed_count", user)
+	frappe.cache.hdel("locked_account_time", user)
 
 
 def update_password(user, pwd, doctype="User", fieldname="password", logout_all_sessions=False):
@@ -129,24 +126,20 @@ def update_password(user, pwd, doctype="User", fieldname="password", logout_all_
 	"""
 	hashPwd = passlibctx.hash(pwd)
 
-	query = frappe.qb.into(Auth).columns(
-		Auth.doctype, Auth.name, Auth.fieldname, Auth.password, Auth.encrypted
+	query = (
+		frappe.qb.into(Auth)
+		.columns(Auth.doctype, Auth.name, Auth.fieldname, Auth.password, Auth.encrypted)
+		.insert(doctype, user, fieldname, hashPwd, 0)
 	)
 
 	# TODO: Simplify this via aliasing methods in `frappe.qb`
 	if frappe.db.db_type == "mariadb":
-		query = (
-			query.insert(doctype, user, fieldname, hashPwd, 0)
-			.on_duplicate_key_update(Auth.password, hashPwd)
-			.on_duplicate_key_update(Auth.encrypted, 0)
+		query = query.on_duplicate_key_update(Auth.password, hashPwd).on_duplicate_key_update(
+			Auth.encrypted, 0
 		)
-	elif frappe.db.db_type == "sqlite":
-		query = query.insert_or_replace(doctype, user, fieldname, hashPwd, 0)
-
 	elif frappe.db.db_type == "postgres":
 		query = (
-			query.insert(doctype, user, fieldname, hashPwd, 0)
-			.on_conflict(Auth.doctype, Auth.name, Auth.fieldname)
+			query.on_conflict(Auth.doctype, Auth.name, Auth.fieldname)
 			.do_update(Auth.password, hashPwd)
 			.do_update(Auth.encrypted, 0)
 		)
@@ -211,7 +204,7 @@ def decrypt(txt, encryption_key=None, key: str | None = None):
 			+ _("Encryption key is invalid! Please check site_config.json")
 			+ "<br><br>"
 			+ _(
-				"If you have recently restored the site, you may need to copy the site_config.json containing the original encryption key."
+				"If you have recently restored the site you may need to copy the site config contaning original Encryption Key."
 			)
 			+ "<br><br>"
 			+ _(

@@ -7,9 +7,6 @@ import re
 import time
 from collections.abc import Callable
 from typing import TYPE_CHECKING, Optional
-from uuid import UUID
-
-import uuid_utils
 
 import frappe
 from frappe import _
@@ -42,10 +39,6 @@ class InvalidNamingSeriesError(frappe.ValidationError):
 	pass
 
 
-class InvalidUUIDValue(frappe.ValidationError):
-	pass
-
-
 class NamingSeries:
 	__slots__ = ("series",)
 
@@ -67,6 +60,14 @@ class NamingSeries:
 			frappe.throw(
 				_(
 					"Special Characters except '-', '#', '.', '/', '{{' and '}}' not allowed in naming series {0}"
+				).format(frappe.bold(self.series)),
+				exc=InvalidNamingSeriesError,
+			)
+
+		if "#" in self.series and ".#" not in self.series:
+			frappe.throw(
+				_(
+					"Invalid naming series {}: dot (.) missing before the numeric placeholders. Kindly use a format like <b>ABCD.#####</b>."
 				).format(frappe.bold(self.series)),
 				exc=InvalidNamingSeriesError,
 			)
@@ -149,23 +150,11 @@ def set_new_name(doc):
 	meta = frappe.get_meta(doc.doctype)
 	autoname = meta.autoname or ""
 
-	if autoname.lower() not in ("prompt", "uuid") and not frappe.flags.in_import:
+	if autoname.lower() != "prompt" and not frappe.flags.in_import:
 		doc.name = None
 
 	if is_autoincremented(doc.doctype, meta):
 		doc.name = frappe.db.get_next_sequence_val(doc.doctype)
-		return
-
-	if meta.autoname == "UUID":
-		if not doc.name:
-			doc.name = str(uuid_utils.uuid7())
-		elif isinstance(doc.name, UUID | uuid_utils.UUID):
-			doc.name = str(doc.name)
-		elif isinstance(doc.name, str):  # validate
-			try:
-				UUID(doc.name)
-			except ValueError:
-				frappe.throw(_("Invalid value specified for UUID: {}").format(doc.name), InvalidUUIDValue)
 		return
 
 	if getattr(doc, "amended_from", None):
@@ -198,7 +187,10 @@ def is_autoincremented(doctype: str, meta: Optional["Meta"] = None) -> bool:
 	if not meta:
 		meta = frappe.get_meta(doctype)
 
-	return not getattr(meta, "issingle", False) and meta.autoname == "autoincrement"
+	if not getattr(meta, "issingle", False) and meta.autoname == "autoincrement":
+		return True
+
+	return False
 
 
 def set_name_from_naming_options(autoname, doc):
@@ -359,8 +351,6 @@ def parse_naming_series(
 			part = today.strftime("%d")
 		elif e == "YYYY":
 			part = today.strftime("%Y")
-		elif e == "JJJ":
-			part = today.strftime("%j")
 		elif e == "WW":
 			part = determine_consecutive_week_number(today)
 		elif e == "timestamp":
@@ -382,7 +372,7 @@ def parse_naming_series(
 
 
 def has_custom_parser(e):
-	"""Return True if the naming series part has a custom parser."""
+	"""Returns true if the naming series part has a custom parser"""
 	return frappe.get_hooks("naming_series_variables", {}).get(e)
 
 

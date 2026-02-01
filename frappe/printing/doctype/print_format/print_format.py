@@ -50,6 +50,7 @@ class PrintFormat(Document):
 		report: DF.Link | None
 		show_section_headings: DF.Check
 		standard: DF.Literal["No", "Yes"]
+
 	# end: auto-generated types
 
 	def onload(self):
@@ -62,7 +63,8 @@ class PrintFormat(Document):
 
 	def before_save(self):
 		if self.print_format_for == "Report":
-			self.print_format_type = "JS"
+			self.custom_format = 1
+			self.standard = "No"
 
 	def get_html(self, docname, letterhead=None):
 		return get_html(self.doc_type, docname, self.name, letterhead)
@@ -76,7 +78,7 @@ class PrintFormat(Document):
 			and not frappe.local.conf.get("developer_mode")
 			and not frappe.flags.in_migrate
 			and not frappe.flags.in_install
-			and not frappe.in_test
+			and not frappe.flags.in_test
 		):
 			frappe.throw(frappe._("Standard Print Format cannot be updated"))
 
@@ -86,7 +88,9 @@ class PrintFormat(Document):
 		self.extract_images()
 
 		if not self.module:
-			self.module = frappe.db.get_value("DocType", self.doc_type, "module")
+			doc_type = "DocType" if self.print_format_for == "DocType" else "Report"
+			document_name = self.doc_type if self.print_format_for == "DocType" else self.report
+			self.module = frappe.db.get_value(doc_type, document_name, "module")
 
 		if self.html and self.print_format_type != "JS":
 			validate_template(self.html)

@@ -2,10 +2,10 @@
 # License: MIT. See LICENSE
 import frappe
 from frappe.installer import update_site_config
-from frappe.tests import IntegrationTestCase
+from frappe.tests.utils import FrappeTestCase
 
 
-class TestUserType(IntegrationTestCase):
+class TestUserType(FrappeTestCase):
 	def setUp(self):
 		create_role()
 

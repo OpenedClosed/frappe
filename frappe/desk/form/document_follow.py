@@ -12,7 +12,7 @@ from frappe.utils import get_url_to_form
 @frappe.whitelist()
 def update_follow(doctype: str, doc_name: str, following: bool):
 	if following:
-		return (follow_document(doctype, doc_name, frappe.session.user) and True) or False
+		return follow_document(doctype, doc_name, frappe.session.user)
 	else:
 		return unfollow_document(doctype, doc_name, frappe.session.user)
 
@@ -42,28 +42,19 @@ def follow_document(doctype, doc_name, user):
 		)
 		or doctype in log_types
 	):
-		return False
+		return
 
-	if not frappe.get_meta(doctype).track_changes:
-		frappe.toast(_("Can't follow since changes are not tracked."))
-		return False
-
-	if user == "Administrator":
-		frappe.toast(_("Administrator can't follow"))
-		return False
+	if (not frappe.get_meta(doctype).track_changes) or user == "Administrator":
+		return
 
 	if not frappe.db.get_value("User", user, "document_follow_notify", ignore=True, cache=True):
-		frappe.toast(_("Document follow is not enabled for this user."))
-		return False
+		return
 
 	if not is_document_followed(doctype, doc_name, user):
 		doc = frappe.new_doc("Document Follow")
 		doc.update({"ref_doctype": doctype, "ref_docname": doc_name, "user": user})
 		doc.save()
-		frappe.toast(_("Following document {0}").format(doc_name))
 		return doc
-
-	return False
 
 
 @frappe.whitelist()
@@ -75,10 +66,9 @@ def unfollow_document(doctype, doc_name, user):
 		limit=1,
 	)
 	if doc:
-		frappe.delete_doc("Document Follow", doc[0].name, force=True)
-		frappe.toast(_("Un-following document {0}").format(doc_name))
-		return False
-	return False
+		frappe.delete_doc("Document Follow", doc[0].name)
+		return 1
+	return 0
 
 
 def get_message(doc_name, doctype, frequency, user):
@@ -166,7 +156,7 @@ def get_document_followed_by_user(user):
 		frappe.qb.from_(DocumentFollow)
 		.where(DocumentFollow.user == user)
 		.select(DocumentFollow.ref_doctype, DocumentFollow.ref_docname)
-		.orderby(DocumentFollow.creation)
+		.orderby(DocumentFollow.modified)
 		.limit(20)
 	).run(as_dict=True)
 

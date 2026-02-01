@@ -1,12 +1,12 @@
 # Copyright (c) 2019, Frappe Technologies and contributors
 # License: MIT. See LICENSE
 import frappe
-from frappe.tests import IntegrationTestCase
+from frappe.tests.utils import FrappeTestCase
 
-EXTRA_TEST_RECORD_DEPENDENCIES = ["User", "Connected App", "Token Cache"]
+test_dependencies = ["User", "Connected App", "Token Cache"]
 
 
-class TestTokenCache(IntegrationTestCase):
+class TestTokenCache(FrappeTestCase):
 	def setUp(self):
 		self.token_cache = frappe.get_last_doc("Token Cache")
 		self.token_cache.update({"connected_app": frappe.get_last_doc("Connected App").name})

@@ -25,7 +25,7 @@ from frappe.model import (
 	no_value_fields,
 	table_fields,
 )
-from frappe.model.base_document import RESERVED_KEYWORDS, get_controller
+from frappe.model.base_document import get_controller
 from frappe.model.docfield import supports_translation
 from frappe.model.document import Document
 from frappe.model.meta import Meta
@@ -135,6 +135,7 @@ class DocType(Document):
 		is_virtual: DF.Check
 		issingle: DF.Check
 		istable: DF.Check
+		link_filters: DF.JSON
 		links: DF.Table[DocTypeLink]
 		make_attachments_public: DF.Check
 		max_attachments: DF.Int
@@ -149,7 +150,6 @@ class DocType(Document):
 			"Expression",
 			"Expression (old style)",
 			"Random",
-			"UUID",
 			"By script",
 		]
 		nsm_parent_field: DF.Data | None
@@ -198,6 +198,7 @@ class DocType(Document):
 		self.validate_name()
 
 		self.set_defaults_for_single_and_table()
+		self.set_defaults_for_autoincremented()
 		self.scrub_field_names()
 		self.set_default_in_list_view()
 		self.set_default_translatable()
@@ -283,6 +284,10 @@ class DocType(Document):
 			self.allow_import = 0
 			self.permissions = []
 
+	def set_defaults_for_autoincremented(self):
+		if self.autoname and self.autoname == "autoincrement":
+			self.allow_rename = 0
+
 	def set_default_in_list_view(self):
 		"""Set default in-list-view for first 4 mandatory fields"""
 		not_allowed_in_list_view = get_fields_not_allowed_in_list_view(self.meta)
@@ -305,7 +310,7 @@ class DocType(Document):
 	def check_indexing_for_dashboard_links(self):
 		"""Enable indexing for outgoing links used in dashboard"""
 		for d in self.fields:
-			if d.fieldtype == "Link" and not d.unique and not d.search_index:
+			if d.fieldtype == "Link" and not (d.unique or d.search_index):
 				referred_as_link = frappe.db.exists(
 					"DocType Link",
 					{"parent": d.options, "link_doctype": self.name, "link_fieldname": d.fieldname},
@@ -323,7 +328,7 @@ class DocType(Document):
 
 	def check_developer_mode(self):
 		"""Throw exception if not developer mode or via patch"""
-		if frappe.flags.in_patch or frappe.in_test:
+		if frappe.flags.in_patch or frappe.flags.in_test:
 			return
 
 		if not frappe.conf.get("developer_mode") and not self.custom:
@@ -351,7 +356,7 @@ class DocType(Document):
 
 		self.flags.update_fields_to_fetch_queries = []
 
-		new_fields_to_fetch = new_meta.get_fields_to_fetch()
+		new_fields_to_fetch = [df for df in new_meta.get_fields_to_fetch()]
 
 		if set(old_fields_to_fetch) != {df.fieldname for df in new_fields_to_fetch}:
 			for df in new_fields_to_fetch:
@@ -367,23 +372,16 @@ class DocType(Document):
 							SET `{fieldname}` = source.`{source_fieldname}`
 							FROM `tab{link_doctype}` as source
 							WHERE `{link_fieldname}` = source.name
+							AND ifnull(`{fieldname}`, '')=''
 						"""
-						if df.not_nullable:
-							update_query += "AND `{fieldname}`=''"
-						else:
-							update_query += "AND ifnull(`{fieldname}`, '')=''"
-
 					else:
 						update_query = """
 							UPDATE `tab{doctype}` as target
 							INNER JOIN `tab{link_doctype}` as source
 							ON `target`.`{link_fieldname}` = `source`.`name`
 							SET `target`.`{fieldname}` = `source`.`{source_fieldname}`
+							WHERE ifnull(`target`.`{fieldname}`, '')=""
 						"""
-						if df.not_nullable:
-							update_query += "WHERE `target`.`{fieldname}`=''"
-						else:
-							update_query += "WHERE ifnull(`target`.`{fieldname}`, '')=''"
 
 					self.flags.update_fields_to_fetch_queries.append(
 						update_query.format(
@@ -402,9 +400,9 @@ class DocType(Document):
 				frappe.db.sql(query)
 
 	def validate_document_type(self):
-		if self.document_type == "Transaction":  # type: ignore[comparison-overlap]
+		if self.document_type == "Transaction":
 			self.document_type = "Document"
-		if self.document_type == "Master":  # type: ignore[comparison-overlap]
+		if self.document_type == "Master":
 			self.document_type = "Setup"
 
 	def validate_website(self):
@@ -505,14 +503,6 @@ class DocType(Document):
 			if d.unique:
 				d.search_index = 0
 
-	def get_permission_log_options(self, event=None):
-		if self.custom and event != "after_delete":
-			return {
-				"fields": ("permissions", {"fields": ("fieldname", "ignore_user_permissions", "permlevel")})
-			}
-
-		self._no_perm_log = True
-
 	def on_update(self):
 		"""Update database schema, make controller templates if `custom` is not set and clear cache."""
 
@@ -595,7 +585,7 @@ class DocType(Document):
 			global_search_fields_after_update.append("name")
 
 		if set(global_search_fields_before_update) != set(global_search_fields_after_update):
-			now = (not frappe.request) or frappe.in_test or frappe.flags.in_install
+			now = (not frappe.request) or frappe.flags.in_test or frappe.flags.in_install
 			frappe.enqueue("frappe.utils.global_search.rebuild_for_doctype", now=now, doctype=self.name)
 
 	def set_base_class_for_controller(self):
@@ -605,7 +595,7 @@ class DocType(Document):
 		if not self.has_value_changed("has_web_view"):
 			return
 
-		despaced_name = self.name.replace(" ", "")
+		despaced_name = self.name.replace(" ", "_")
 		scrubbed_name = frappe.scrub(self.name)
 		scrubbed_module = frappe.scrub(self.module)
 		controller_path = frappe.get_module_path(
@@ -709,22 +699,12 @@ class DocType(Document):
 						file_content = code.replace(old, new)  # replace str with full str (js controllers)
 
 					elif fname.endswith(".py"):
-						new_scrub = frappe.scrub(new)
-						new_no_space_no_hyphen = new.replace(" ", "").replace("-", "")
-						new_no_space = new.replace(" ", "")
-						old_scrub = frappe.scrub(old)
-						old_no_space_no_hyphen = old.replace(" ", "").replace("-", "")
-						old_no_space = old.replace(" ", "")
-						# replace in one go
-						file_content = re.sub(
-							rf"{old_scrub}|{old_no_space}|{old_no_space_no_hyphen}",
-							lambda x: new_scrub
-							if x.group() == old_scrub
-							else new_no_space_no_hyphen
-							if x.group() == old_no_space_no_hyphen
-							else new_no_space,
-							code,
-						)
+						file_content = code.replace(
+							frappe.scrub(old), frappe.scrub(new)
+						)  # replace str with _ (py imports)
+						file_content = file_content.replace(
+							old.replace(" ", ""), new.replace(" ", "")
+						)  # replace str (py controllers)
 
 					f.write(file_content)
 
@@ -888,10 +868,10 @@ class DocType(Document):
 	def make_amendable(self):
 		"""If is_submittable is set, add amended_from docfields."""
 		if self.is_submittable:
-			docfield = [f for f in self.fields if f.fieldname == "amended_from"]
-			if docfield:
-				docfield[0].options = self.name
-			else:
+			docfield_exists = frappe.get_all(
+				"DocField", filters={"fieldname": "amended_from", "parent": self.name}, pluck="name", limit=1
+			)
+			if not docfield_exists:
 				self.append(
 					"fields",
 					{
@@ -923,7 +903,7 @@ class DocType(Document):
 					no_copy=1,
 					print_hide=1,
 				)
-				create_custom_field(self.name, df, ignore_validate=True)
+				create_custom_field(self.name, df)
 
 	def validate_nestedset(self):
 		if not self.get("is_tree"):
@@ -1006,7 +986,7 @@ class DocType(Document):
 		add_column(self.name, "parentfield", "Data")
 
 	def get_max_idx(self):
-		"""Return the highest `idx`."""
+		"""Returns the highest `idx`"""
 		max_idx = frappe.db.sql("""select max(idx) from `tabDocField` where parent = %s""", self.name)
 		return (max_idx and max_idx[0][0]) or 0
 
@@ -1108,22 +1088,6 @@ def validate_series(dt, autoname=None, name=None):
 		).run()
 		if used_in:
 			frappe.throw(_("Series {0} already used in {1}").format(prefix, used_in[0][0]))
-
-	validate_empty_name(dt, autoname)
-
-
-def validate_empty_name(dt, autoname):
-	if dt.doctype == "Customize Form":
-		return
-
-	if not autoname and not (dt.issingle or dt.istable):
-		try:
-			controller = get_controller(dt.name)
-		except ImportError:
-			controller = None
-
-		if not controller or (not hasattr(controller, "autoname")):
-			frappe.toast(_("Warning: Naming is not set"), indicator="yellow")
 
 
 def validate_autoincrement_autoname(dt: Union[DocType, "CustomizeForm"]) -> bool:
@@ -1264,7 +1228,7 @@ def validate_fields(meta: Meta):
 		validate_column_name(fieldname)
 
 	def check_invalid_fieldnames(docname, fieldname):
-		if fieldname in RESERVED_KEYWORDS:
+		if fieldname in Document._reserved_keywords:
 			frappe.throw(
 				_("{0}: fieldname cannot be set to reserved keyword {1}").format(
 					frappe.bold(docname),
@@ -1318,7 +1282,7 @@ def validate_fields(meta: Meta):
 						),
 						WrongOptionsDoctypeLinkError,
 					)
-				elif options != d.options:
+				elif not (options == d.options):
 					frappe.throw(
 						_("{0}: Options {1} must be the same as doctype name {2} for the field {3}").format(
 							docname, d.options, options, d.label
@@ -1566,7 +1530,7 @@ def validate_fields(meta: Meta):
 
 	def check_table_multiselect_option(docfield):
 		"""check if the doctype provided in Option has atleast 1 Link field"""
-		if docfield.fieldtype != "Table MultiSelect":
+		if not docfield.fieldtype == "Table MultiSelect":
 			return
 
 		doctype = docfield.options
@@ -1642,7 +1606,7 @@ def validate_fields(meta: Meta):
 				title=_("Invalid Option"),
 			)
 
-		if meta.is_virtual != child_doctype_meta.is_virtual:
+		if not (meta.is_virtual == child_doctype_meta.is_virtual):
 			error_msg = " should be virtual." if meta.is_virtual else " cannot be virtual."
 			frappe.throw(
 				_("Child Table {0} for field {1}" + error_msg).format(
@@ -1660,10 +1624,20 @@ def validate_fields(meta: Meta):
 			if docfield.options and (int(docfield.options) > 10 or int(docfield.options) < 3):
 				frappe.throw(_("Options for Rating field can range from 3 to 10"))
 
+	def check_decimal_config(docfield):
+		if docfield.fieldtype not in ("Currency", "Float", "Percent"):
+			return
+
+		if docfield.length and docfield.precision:
+			if cint(docfield.precision) > cint(docfield.length):
+				frappe.throw(
+					_("Precision ({0}) for {1} cannot be greater than its length ({2}).").format(
+						docfield.precision, frappe.bold(docfield.label), docfield.length
+					)
+				)
+
 	fields = meta.get("fields")
 	fieldname_list = [d.fieldname for d in fields]
-
-	in_ci = os.environ.get("CI")
 
 	not_allowed_in_list_view = get_fields_not_allowed_in_list_view(meta)
 
@@ -1672,6 +1646,8 @@ def validate_fields(meta: Meta):
 			d.permlevel = 0
 		if d.fieldtype not in table_fields:
 			d.allow_bulk_edit = 0
+		if not d.fieldname:
+			d.fieldname = d.fieldname.lower().strip("?")
 
 		check_illegal_characters(d.fieldname)
 		check_invalid_fieldnames(meta.get("name"), d.fieldname)
@@ -1682,8 +1658,9 @@ def validate_fields(meta: Meta):
 		scrub_options_in_select(d)
 		validate_fetch_from(d)
 		validate_data_field_type(d)
+		check_decimal_config(d)
 
-		if not frappe.flags.in_migrate or in_ci:
+		if not frappe.flags.in_migrate:
 			check_unique_fieldname(meta.get("name"), d.fieldname)
 			check_link_table_options(meta.get("name"), d)
 			check_illegal_mandatory(meta.get("name"), d)
@@ -1696,7 +1673,7 @@ def validate_fields(meta: Meta):
 			check_max_height(d)
 			check_no_of_ratings(d)
 
-	if not frappe.flags.in_migrate or in_ci:
+	if not frappe.flags.in_migrate:
 		check_fold(fields)
 		check_search_fields(meta, fields)
 		check_title_field(meta)
@@ -1867,7 +1844,7 @@ def make_module_and_roles(doc, perm_fieldname="permissions"):
 			and doc.restrict_to_domain
 			and not frappe.db.exists("Domain", doc.restrict_to_domain)
 		):
-			frappe.get_doc(doctype="Domain", domain=doc.restrict_to_domain).insert()
+			frappe.get_doc(dict(doctype="Domain", domain=doc.restrict_to_domain)).insert()
 
 		if "tabModule Def" in frappe.db.get_tables() and not frappe.db.exists("Module Def", doc.module):
 			m = frappe.get_doc({"doctype": "Module Def", "module_name": doc.module})
@@ -1942,7 +1919,7 @@ def check_email_append_to(doc):
 	if doc.sender_field and not sender_field:
 		frappe.throw(_("Select a valid Sender Field for creating documents from Email"))
 
-	if sender_field.options != "Email":
+	if not sender_field.options == "Email":
 		frappe.throw(_("Sender Field should have Email in options"))
 
 

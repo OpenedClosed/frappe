@@ -54,13 +54,6 @@ String.prototype.plural = function (revert) {
 		"(octop)us$": "$1i",
 		"(ax|test)is$": "$1es",
 		"(us)$": "$1es",
-		"(f)oot$": "$1eet",
-		"(g)oose$": "$1eese",
-		"(sex)$": "$1es",
-		"(child)$": "$1ren",
-		"(m)an$": "$1en",
-		"(t)ooth$": "$1eeth",
-		"(pe)rson$": "$1ople",
 		"([^s]+)$": "$1s",
 	};
 
@@ -92,14 +85,18 @@ String.prototype.plural = function (revert) {
 		"(h|bl)ouses$": "$1ouse",
 		"(corpse)s$": "$1",
 		"(us)es$": "$1",
-		"(f)eet$": "$1oot",
-		"(g)eese$": "$1oose",
-		"(sex)es$": "$1",
-		"(child)ren$": "$1",
-		"(m)en$": "$1an",
-		"(t)eeth$": "$1ooth",
-		"(pe)ople$": "$1rson",
 		s$: "",
+	};
+
+	const irregular = {
+		move: "moves",
+		foot: "feet",
+		goose: "geese",
+		sex: "sexes",
+		child: "children",
+		man: "men",
+		tooth: "teeth",
+		person: "people",
 	};
 
 	const uncountable = [
@@ -118,12 +115,29 @@ String.prototype.plural = function (revert) {
 	// save some time in the case that singular and plural are the same
 	if (uncountable.indexOf(this.toLowerCase()) >= 0) return this;
 
-	// check for matches using regular expressions
-	const array = revert ? singular : plural;
+	// check for irregular forms
+	let word;
+	let pattern;
+	let replace;
+	for (word in irregular) {
+		if (revert) {
+			pattern = new RegExp(irregular[word] + "$", "i");
+			replace = word;
+		} else {
+			pattern = new RegExp(word + "$", "i");
+			replace = irregular[word];
+		}
+		if (pattern.test(this)) return this.replace(pattern, replace);
+	}
 
+	let array;
+	if (revert) array = singular;
+	else array = plural;
+
+	// check for matches using regular expressions
 	let reg;
 	for (reg in array) {
-		const pattern = new RegExp(reg, "i");
+		pattern = new RegExp(reg, "i");
 
 		if (pattern.test(this)) return this.replace(pattern, array[reg]);
 	}
@@ -294,9 +308,6 @@ Object.assign(frappe.utils, {
 				</a></p>'
 			);
 		return content.html();
-	},
-	scroll_page_to_top() {
-		$(".main-section").scrollTop(0);
 	},
 	scroll_to: function (
 		element,
@@ -920,19 +931,16 @@ Object.assign(frappe.utils, {
 		let route = route_str.split("/");
 
 		if (route[2] === "Report" || route[0] === "query-report") {
-			return (__(route[3]) || __(route[1])).bold() + " " + __("Report");
+			return __("{0} Report", [__(route[3]) || __(route[1])]);
 		}
 		if (route[0] === "List") {
-			return __(route[1]).bold() + " " + __("List");
+			return __("{0} List", [__(route[1])]);
 		}
 		if (route[0] === "modules") {
-			return __(route[1]).bold() + " " + __("Module");
-		}
-		if (route[0] === "Workspaces") {
-			return __(route[1]).bold() + " " + __("Workspace");
+			return __("{0} Modules", [__(route[1])]);
 		}
 		if (route[0] === "dashboard") {
-			return __(route[1]).bold() + " " + __("Dashboard");
+			return __("{0} Dashboard", [__(route[1])]);
 		}
 		return __(frappe.utils.to_title_case(__(route[0]), true));
 	},
@@ -1115,7 +1123,7 @@ Object.assign(frappe.utils, {
 		if (value) {
 			let total_duration = frappe.utils.seconds_to_duration(value, duration_options);
 
-			if (total_duration.days) {
+			if (total_duration.days && duration_options.hide_days !== 1) {
 				duration += total_duration.days + __("d", null, "Days (Field: Duration)");
 			}
 			if (total_duration.hours) {
@@ -1126,7 +1134,7 @@ Object.assign(frappe.utils, {
 				duration += duration.length ? " " : "";
 				duration += total_duration.minutes + __("m", null, "Minutes (Field: Duration)");
 			}
-			if (total_duration.seconds) {
+			if (total_duration.seconds && duration_options.hide_seconds !== 1) {
 				duration += duration.length ? " " : "";
 				duration += total_duration.seconds + __("s", null, "Seconds (Field: Duration)");
 			}
@@ -1134,18 +1142,31 @@ Object.assign(frappe.utils, {
 		return duration;
 	},
 
+	get_formatted_iban(value) {
+		if (!value || ["BI", "SV", "EG", "LY"].some((country) => value.startsWith(country))) {
+			return value;
+		}
+
+		return value.replaceAll(" ", "").replace(/(.{4})(?=.)/g, "$1 ");
+	},
+
 	seconds_to_duration(seconds, duration_options) {
-		const round = seconds > 0 ? Math.floor : Math.ceil;
+		const floor = seconds > 0 ? Math.floor : Math.ceil;
 		const total_duration = {
-			days: round(seconds / 86400), // 60 * 60 * 24
-			hours: round((seconds % 86400) / 3600),
-			minutes: round((seconds % 3600) / 60),
-			seconds: round(seconds % 60),
+			days: floor(seconds / 86400), // 60 * 60 * 24
+			hours: floor((seconds % 86400) / 3600),
+			minutes: floor((seconds % 3600) / 60),
+			seconds: floor(seconds % 60),
 		};
 
 		if (duration_options && duration_options.hide_days) {
-			total_duration.hours = round(seconds / 3600);
+			total_duration.hours = floor(seconds / 3600);
 			total_duration.days = 0;
+		}
+
+		if (duration_options && duration_options.hide_seconds) {
+			total_duration.minutes += Math.round(total_duration.seconds / 60);
+			total_duration.seconds = 0;
 		}
 
 		return total_duration;
@@ -1218,7 +1239,9 @@ Object.assign(frappe.utils, {
 	},
 
 	flag(country_code) {
-		return `<img loading="lazy" src="https://flagcdn.com/${country_code}.svg" width="20" height="15">`;
+		return `<img
+		src="https://flagcdn.com/${country_code}.svg"
+		width="20" height="15">`;
 	},
 
 	make_chart(wrapper, custom_options = {}) {
@@ -1295,9 +1318,6 @@ Object.assign(frappe.utils, {
 							if (item.kanban_board) {
 								route += `/${item.kanban_board}`;
 							}
-							break;
-						case "Image":
-							route = `${doctype_slug}/view/image`;
 							break;
 						default:
 							route = doctype_slug;
@@ -1718,10 +1738,7 @@ Object.assign(frappe.utils, {
 				{
 					fieldname: "source",
 					label: __("Source"),
-					fieldtype: "Link",
-					reqd: 1,
-					options: "UTM Source",
-					description: "The referrer (e.g. google, newsletter)",
+					fieldtype: "Data",
 					default: localStorage.getItem("tracker_url:source"),
 				},
 				{
@@ -1729,53 +1746,31 @@ Object.assign(frappe.utils, {
 					label: __("Campaign"),
 					fieldtype: "Link",
 					ignore_link_validation: 1,
-					options: "UTM Campaign",
+					options: "Marketing Campaign",
 					default: localStorage.getItem("tracker_url:campaign"),
 				},
 				{
 					fieldname: "medium",
 					label: __("Medium"),
-					fieldtype: "Link",
-					options: "UTM Medium",
-					description: "Marketing medium (e.g. cpc, banner, email)",
+					fieldtype: "Data",
 					default: localStorage.getItem("tracker_url:medium"),
 				},
-				{
-					fieldname: "content",
-					label: __("Content"),
-					fieldtype: "Data",
-					description: "Use to differentiate ad variants (e.g. A/B testing)",
-					default: localStorage.getItem("tracker_url:content"),
-				},
 			],
-			async function (data) {
+			function (data) {
 				let url = data.url;
 				localStorage.setItem("tracker_url:url", data.url);
 
-				const { message } = await frappe.db.get_value("UTM Source", data.source, "slug");
-				url += "?utm_source=" + encodeURIComponent(message.slug || data.source);
-				localStorage.setItem("tracker_url:source", data.source);
+				if (data.source) {
+					url += "?source=" + data.source;
+					localStorage.setItem("tracker_url:source", data.source);
+				}
 				if (data.campaign) {
-					const { message } = await frappe.db.get_value(
-						"UTM Campaign",
-						data.campaign,
-						"slug"
-					);
-					url += "&utm_campaign=" + encodeURIComponent(message.slug || data.campaign);
+					url += "&campaign=" + data.campaign;
 					localStorage.setItem("tracker_url:campaign", data.campaign);
 				}
 				if (data.medium) {
-					const { message } = await frappe.db.get_value(
-						"UTM Medium",
-						data.medium,
-						"slug"
-					);
-					url += "&utm_medium=" + encodeURIComponent(message.slug || data.medium);
+					url += "&medium=" + data.medium.toLowerCase();
 					localStorage.setItem("tracker_url:medium", data.medium);
-				}
-				if (data.content) {
-					url += "&utm_content=" + encodeURIComponent(data.content);
-					localStorage.setItem("tracker_url:content", data.content);
 				}
 
 				frappe.utils.copy_to_clipboard(url);
@@ -1791,20 +1786,17 @@ Object.assign(frappe.utils, {
 		);
 	},
 	/**
-	 * Checks if a value is empty.
+	 * Masks passwords in an object by replacing the values of keys containing
+	 * "password" or "passphrase" with "*****".
 	 *
-	 * Returns false for: "hello", 0, 1, 3.1415, {"a": 1}, [1, 2, 3]
-	 * Returns true for: "", null, undefined, {}, []
-	 *
-	 * @param {*} value - The value to check.
-	 * @returns {boolean} - Returns `true` if the value is empty, `false` otherwise.
+	 * @param {Object} obj - The object to mask passwords in.
 	 */
-	is_empty(value) {
-		if (!value && value !== 0) return true;
-
-		if (typeof value === "object")
-			return (Array.isArray(value) ? value : Object.keys(value)).length === 0;
-
-		return false;
+	mask_passwords(obj) {
+		const KEYWORDS_TO_MASK = ["password", "passphrase"];
+		for (const key of Object.keys(obj)) {
+			if (KEYWORDS_TO_MASK.some((keyword) => key.includes(keyword)) && obj[key]) {
+				obj[key] = "*****";
+			}
+		}
 	},
 });

@@ -24,19 +24,11 @@
 			}
 		}
 	}
-
-	@media (min-width: 992px) {
-		// only for small screens
-		.sidebar-toggle-btn {
-			display: none;
-		}
-	}
-
 	.title-area {
 		display: inline-flex;
 		align-items: center;
 		.title-text {
-			@include get_textstyle("xl", "semibold");
+			@include get_textstyle("2xl", "bold");
 			cursor: pointer;
 			margin-bottom: 0px;
 			margin-right: var(--margin-sm);
@@ -54,9 +46,9 @@
 .page-container {
 	background-color: var(--bg-color);
 
-	.page-body {
+	.page-body.full-width {
 		width: 100%;
-		padding: 0px;
+		max-width: 100%;
 	}
 }
 
@@ -93,15 +85,14 @@
 }
 
 .layout-main-section-wrapper {
-	flex: 1 0 80%;
-	width: 80%;
+	min-width: 0;
 }
 
 .layout-main-section.frappe-card {
 	overflow: hidden;
 	@include card($padding: 0px);
 	box-shadow: none;
-	border: none;
+	border: 1px solid var(--border-color);
 }
 
 .page-head {
@@ -109,9 +100,8 @@
 	position: sticky;
 	top: var(--navbar-height);
 	background: var(--bg-color);
-	border-bottom: 1px solid var(--border-color);
+	margin-bottom: 5px;
 	transition: 0.5s top;
-
 	.page-head-content {
 		height: var(--page-head-height);
 		padding: 8px 0px;
@@ -120,14 +110,15 @@
 
 .page-form {
 	margin: 0;
-	padding: var(--padding-xs) var(--padding-md);
+	padding: var(--padding-xs);
 	display: flex;
 	flex-wrap: wrap;
 	background-color: var(--card-bg);
+	border-bottom: 1px solid var(--border-color);
 
 	.form-group {
-		padding: 0 10px 0 0;
-		margin: 5px 0;
+		padding: 0px 5px;
+		margin: 5px 0px;
 	}
 	.checkbox {
 		margin-top: 4px;
@@ -171,52 +162,17 @@
 		margin-right: var(--margin-sm);
 	}
 }
-
-.layout-main {
-	display: flex;
-	flex-direction: row;
-}
-
 .layout-main-section {
 	scroll-margin-top: var(--navbar-height);
 
-	.frappe-list {
-		.result-container {
-			overflow-x: auto;
-			.result {
-				min-width: 100%;
-				width: auto;
-				.list-row-container {
-					width: fit-content;
-					min-width: 100%;
-				}
-				.list-row-container:first-child {
-					position: sticky;
-					top: 0;
-					z-index: 2;
-				}
-				.list-row-container {
-					.level-left {
-						.list-row-col {
-							min-width: 150px;
-							max-width: 400px;
-						}
-					}
-				}
-			}
-		}
-	}
-
 	.frappe-list,
 	.report-wrapper {
+		padding: 0 var(--padding-xs);
+
 		.result,
 		.no-result,
 		.freeze {
-			min-height: 200px;
-		}
-
-		.result {
-			overflow: auto;
+			min-height: #{"calc(100vh - 284px)"};
 		}
 	}
 
@@ -248,10 +204,4 @@
 .page-only-label {
 	margin-top: var(--margin-xs);
 	text-align: center;
-}
-
-.frappe-control {
-	.form-control.fields_order {
-		padding-top: 1.5px;
-	}
 }

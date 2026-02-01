@@ -1,10 +1,12 @@
 # Copyright (c) 2015, Frappe Technologies and Contributors
 # License: MIT. See LICENSE
 import frappe
-from frappe.tests import IntegrationTestCase
+from frappe.tests.utils import FrappeTestCase
+
+# test_records = frappe.get_test_records('Help Article')
 
 
-class TestHelpArticle(IntegrationTestCase):
+class TestHelpArticle(FrappeTestCase):
 	@classmethod
 	def setUpClass(cls) -> None:
 		cls.help_category = frappe.get_doc(

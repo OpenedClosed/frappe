@@ -4,13 +4,13 @@
 import frappe
 from frappe import _
 from frappe.boot import get_allowed_report_names
+from frappe.config import get_modules_from_all_apps_for_user
 from frappe.model.document import Document
 from frappe.model.naming import append_number_if_name_exists
 from frappe.modules.export_file import export_to_files
 from frappe.query_builder import Criterion
 from frappe.query_builder.utils import DocType
 from frappe.utils import cint, flt
-from frappe.utils.modules import get_modules_from_all_apps_for_user
 
 
 class NumberCard(Document):
@@ -40,12 +40,11 @@ class NumberCard(Document):
 		report_field: DF.Literal[None]
 		report_function: DF.Literal["Sum", "Average", "Minimum", "Maximum"]
 		report_name: DF.Link | None
-		show_full_number: DF.Check
 		show_percentage_stats: DF.Check
 		stats_time_interval: DF.Literal["Daily", "Weekly", "Monthly", "Yearly"]
 		type: DF.Literal["Document Type", "Report", "Custom"]
-	# end: auto-generated types
 
+	# end: auto-generated types
 	def autoname(self):
 		if not self.name:
 			self.name = self.label

@@ -6,10 +6,10 @@ from frappe.core.doctype.installed_applications.installed_applications import (
 	InvalidAppOrder,
 	update_installed_apps_order,
 )
-from frappe.tests import IntegrationTestCase
+from frappe.tests.utils import FrappeTestCase
 
 
-class TestInstalledApplications(IntegrationTestCase):
+class TestInstalledApplications(FrappeTestCase):
 	def test_order_change(self):
 		update_installed_apps_order(["frappe"])
 		self.assertRaises(InvalidAppOrder, update_installed_apps_order, [])

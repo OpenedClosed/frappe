@@ -1,11 +1,13 @@
 # Copyright (c) 2015, Frappe Technologies and Contributors
 # License: MIT. See LICENSE
 import frappe
-from frappe.tests import IntegrationTestCase
+from frappe.tests.utils import FrappeTestCase
 from frappe.utils import validate_url
 
+# test_records = frappe.get_test_records('Email Group')
 
-class TestEmailGroup(IntegrationTestCase):
+
+class TestEmailGroup(FrappeTestCase):
 	def test_welcome_url(self):
 		email_group = frappe.new_doc("Email Group")
 		email_group.title = "Test"

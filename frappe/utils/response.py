@@ -2,24 +2,19 @@
 # License: MIT. See LICENSE
 
 import datetime
-import functools
+import decimal
+import json
 import mimetypes
 import os
 import sys
-from collections.abc import Iterable
-from decimal import Decimal
-from pathlib import Path
-from re import Match
+import uuid
 from typing import TYPE_CHECKING
 from urllib.parse import quote
-from uuid import UUID
 
-import orjson
 import werkzeug.utils
 from werkzeug.exceptions import Forbidden, NotFound
 from werkzeug.local import LocalProxy
 from werkzeug.wrappers import Response
-from werkzeug.wsgi import wrap_file
 
 import frappe
 import frappe.model.document
@@ -27,13 +22,10 @@ import frappe.sessions
 import frappe.utils
 from frappe import _
 from frappe.core.doctype.access_log.access_log import make_access_log
-from frappe.utils import format_timedelta, orjson_dumps
+from frappe.utils import format_timedelta
 
 if TYPE_CHECKING:
 	from frappe.core.doctype.file.file import File
-
-DateOrTimeTypes = datetime.date | datetime.datetime | datetime.time
-timedelta = datetime.timedelta
 
 
 def report_error(status_code):
@@ -54,7 +46,6 @@ def report_error(status_code):
 		case ApiVersion.V2:
 			error_log = {"type": exc_type.__name__}
 			if allow_traceback:
-				print(traceback)
 				error_log["exception"] = traceback
 			_link_error_with_message_log(error_log, exc_value, frappe.message_log)
 			frappe.local.response.errors = [error_log]
@@ -66,13 +57,10 @@ def report_error(status_code):
 
 
 def is_traceback_allowed():
-	from frappe.permissions import is_system_user
-
 	return (
 		frappe.db
 		and frappe.get_system_settings("allow_error_traceback")
 		and (not frappe.local.flags.disable_traceback or frappe._dev_server)
-		and is_system_user()
 	)
 
 
@@ -150,7 +138,7 @@ def as_json():
 		del frappe.local.response["http_status_code"]
 
 	response.mimetype = "application/json"
-	response.data = orjson_dumps(frappe.local.response, default=json_handler)
+	response.data = json.dumps(frappe.local.response, default=json_handler, separators=(",", ":"))
 	return response
 
 
@@ -193,15 +181,13 @@ def _make_logs_v1():
 	if frappe.error_log and is_traceback_allowed():
 		if source := guess_exception_source(frappe.local.error_log and frappe.local.error_log[0]["exc"]):
 			response["_exc_source"] = source
-		response["exc"] = orjson.dumps([frappe.utils.cstr(d["exc"]) for d in frappe.local.error_log]).decode()
+		response["exc"] = json.dumps([frappe.utils.cstr(d["exc"]) for d in frappe.local.error_log])
 
 	if frappe.local.message_log:
-		response["_server_messages"] = orjson.dumps(
-			[orjson.dumps(d).decode() for d in frappe.local.message_log]
-		).decode()
+		response["_server_messages"] = json.dumps([json.dumps(d) for d in frappe.local.message_log])
 
-	if frappe.debug_log:
-		response["_debug_messages"] = orjson.dumps(frappe.local.debug_log).decode()
+	if frappe.debug_log and is_traceback_allowed():
+		response["_debug_messages"] = json.dumps(frappe.local.debug_log)
 
 	if frappe.flags.error_message:
 		response["_error_message"] = frappe.flags.error_message
@@ -213,30 +199,31 @@ def _make_logs_v2():
 	if frappe.local.message_log:
 		response["messages"] = frappe.local.message_log
 
-	if frappe.debug_log:
+	if frappe.debug_log and is_traceback_allowed():
 		response["debug"] = [{"message": m} for m in frappe.local.debug_log]
 
 
 def json_handler(obj):
 	"""serialize non-serializable data for json"""
+	from collections.abc import Iterable
+	from re import Match
 
-	if isinstance(obj, DateOrTimeTypes):
+	if isinstance(obj, datetime.date | datetime.datetime | datetime.time):
 		return str(obj)
 
-	elif isinstance(obj, timedelta):
+	elif isinstance(obj, datetime.timedelta):
 		return format_timedelta(obj)
+
+	elif isinstance(obj, decimal.Decimal):
+		return float(obj)
 
 	elif isinstance(obj, LocalProxy):
 		return str(obj)
 
-	elif hasattr(obj, "__json__"):
-		return obj.__json__()
-
+	elif isinstance(obj, frappe.model.document.BaseDocument):
+		return obj.as_dict(no_nulls=True)
 	elif isinstance(obj, Iterable):
 		return list(obj)
-
-	elif isinstance(obj, Decimal):
-		return float(obj)
 
 	elif isinstance(obj, Match):
 		return obj.string
@@ -247,12 +234,7 @@ def json_handler(obj):
 	elif callable(obj):
 		return repr(obj)
 
-	elif isinstance(obj, Path):
-		return str(obj)
-
-	# orjson does this already
-	# but json_handler needs to be compatible with built-in json module also
-	elif isinstance(obj, UUID):
+	elif isinstance(obj, uuid.UUID):
 		return str(obj)
 
 	else:
@@ -306,26 +288,25 @@ def send_private_file(path: str) -> Response:
 		response = Response()
 		response.headers["X-Accel-Redirect"] = quote(frappe.utils.encode(path))
 		response.headers["Cache-Control"] = "private,max-age=3600,stale-while-revalidate=86400"
+		response.headers["Accept-Ranges"] = "bytes"
+		response.headers["Content-Type"] = mimetypes.guess_type(filename)[0] or "application/octet-stream"
 
 	else:
 		filepath = frappe.utils.get_site_path(path)
-		try:
-			f = open(filepath, "rb")
-		except OSError:
+		if not os.path.exists(filepath):
 			raise NotFound
 
-		response = Response(wrap_file(frappe.local.request.environ, f), direct_passthrough=True)
+		extension = os.path.splitext(path)[1]
+		blacklist = [".svg", ".html", ".htm", ".xml"]
+		as_attachment = extension.lower() in blacklist
 
-	# no need for content disposition and force download. let browser handle its opening.
-	# Except for those that can be injected with scripts.
-
-	extension = os.path.splitext(path)[1]
-	blacklist = [".svg", ".html", ".htm", ".xml"]
-
-	if extension.lower() in blacklist:
-		response.headers.add("Content-Disposition", "attachment", filename=filename)
-
-	response.mimetype = mimetypes.guess_type(filename)[0] or "application/octet-stream"
+		response = werkzeug.utils.send_file(
+			filepath,
+			environ=frappe.local.request.environ,
+			conditional=True,
+			as_attachment=as_attachment,
+			download_name=filename if as_attachment else None,
+		)
 
 	return response
 

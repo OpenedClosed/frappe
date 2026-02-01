@@ -2,8 +2,8 @@
 # License: MIT. See LICENSE
 
 # import frappe
-from frappe.tests import IntegrationTestCase
+from frappe.tests.utils import FrappeTestCase
 
 
-class TestWebhookRequestLog(IntegrationTestCase):
+class TestWebhookRequestLog(FrappeTestCase):
 	pass

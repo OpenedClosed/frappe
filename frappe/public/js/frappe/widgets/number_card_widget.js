@@ -82,14 +82,17 @@ export default class NumberCardWidget extends Widget {
 			type: is_document_type ? "doctype" : "report",
 			is_query_report: !is_document_type,
 		});
-
+		const filters = this.get_filters();
 		if (is_document_type) {
-			const filters = JSON.parse(this.card_doc.filters_json);
 			frappe.route_options = filters.reduce((acc, filter) => {
 				return Object.assign(acc, {
 					[`${filter[0]}.${filter[1]}`]: [filter[2], filter[3]],
 				});
 			}, {});
+		} else {
+			if (filters && Object.keys(filters).length) {
+				frappe.route_options = filters;
+			}
 		}
 
 		frappe.set_route(route);
@@ -220,17 +223,10 @@ export default class NumberCardWidget extends Widget {
 
 	set_formatted_number(df, doc) {
 		const default_country = frappe.sys_defaults.country;
-
-		let number_parts;
-
-		// Use full number if the checkbox is enabled
-		if (this.card_doc.show_full_number) {
-			number_parts = [this.number.toString(), ""];
-		} else {
-			const shortened_number = frappe.utils.shorten_number(this.number, default_country, 5);
-			number_parts = shortened_number.split(" ");
-		}
+		const shortened_number = frappe.utils.shorten_number(this.number, default_country, 5);
+		let number_parts = shortened_number.split(" ");
 		const symbol = number_parts[1] || "";
+
 		// done to add multicurrency support in number card
 		if (this.card_doc.currency) {
 			this.formatted_number =

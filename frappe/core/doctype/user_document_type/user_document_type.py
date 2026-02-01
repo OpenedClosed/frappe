@@ -30,5 +30,4 @@ class UserDocumentType(Document):
 		submit: DF.Check
 		write: DF.Check
 	# end: auto-generated types
-
 	pass

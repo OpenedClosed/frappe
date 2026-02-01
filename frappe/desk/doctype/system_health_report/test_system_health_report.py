@@ -2,9 +2,9 @@
 # See license.txt
 
 import frappe
-from frappe.tests import IntegrationTestCase
+from frappe.tests.utils import FrappeTestCase
 
 
-class TestSystemHealthReport(IntegrationTestCase):
+class TestSystemHealthReport(FrappeTestCase):
 	def test_it_works(self):
 		frappe.get_doc("System Health Report")

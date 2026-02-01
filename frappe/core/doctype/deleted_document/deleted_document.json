@@ -74,8 +74,7 @@
   }
  ],
  "row_format": "Compressed",
- "sort_field": "creation",
- "sort_order": "DESC",
+ "sort_field": "modified",
  "states": [],
  "title_field": "deleted_name",
  "track_changes": 1

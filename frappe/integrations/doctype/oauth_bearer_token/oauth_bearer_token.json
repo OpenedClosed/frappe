@@ -30,10 +30,8 @@
    "fieldname": "user",
    "fieldtype": "Link",
    "label": "User",
-   "not_nullable": 1,
    "options": "User",
-   "read_only": 1,
-   "search_index": 1
+   "read_only": 1
   },
   {
    "fieldname": "scopes",
@@ -58,8 +56,7 @@
    "fieldname": "expiration_time",
    "fieldtype": "Datetime",
    "label": "Expiration time",
-   "read_only": 1,
-   "search_index": 1
+   "read_only": 1
   },
   {
    "fieldname": "expires_in",
@@ -78,7 +75,7 @@
   }
  ],
  "links": [],
- "modified": "2025-04-17 17:57:52.268893",
+ "modified": "2023-04-07 07:08:00.249740",
  "modified_by": "Administrator",
  "module": "Integrations",
  "name": "OAuth Bearer Token",
@@ -96,8 +93,7 @@
    "share": 1
   }
  ],
- "row_format": "Dynamic",
- "sort_field": "creation",
+ "sort_field": "modified",
  "sort_order": "DESC",
  "states": []
 }

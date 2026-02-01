@@ -36,6 +36,9 @@ class Webhook(Document):
 		enable_security: DF.Check
 		enabled: DF.Check
 		is_dynamic_url: DF.Check
+		meets_condition: DF.Data | None
+		preview_document: DF.DynamicLink | None
+		preview_request_body: DF.Code | None
 		request_method: DF.Literal["POST", "PUT", "DELETE"]
 		request_structure: DF.Literal["", "Form URL-Encoded", "JSON"]
 		request_url: DF.SmallText
@@ -49,7 +52,6 @@ class Webhook(Document):
 			"on_trash",
 			"on_update_after_submit",
 			"on_change",
-			"workflow_transition",
 		]
 		webhook_doctype: DF.Link
 		webhook_headers: DF.Table[WebhookHeader]
@@ -67,10 +69,7 @@ class Webhook(Document):
 		self.preview_document = None
 
 	def on_update(self):
-		frappe.client_cache.delete_value("webhooks")
-
-	def execute_for_doc(self, doc: Document):
-		enqueue_webhook(doc, self)
+		frappe.cache.delete_value("webhooks")
 
 	def validate_docevent(self):
 		if self.webhook_doctype:
@@ -120,24 +119,35 @@ class Webhook(Document):
 				frappe.throw(_("Invalid Webhook Secret"))
 
 	@frappe.whitelist()
-	def preview_meets_condition(self, preview_document):
+	def generate_preview(self):
+		# This function doesn't need to do anything specific as virtual fields
+		# get evaluated automatically.
+		pass
+
+	@property
+	def meets_condition(self):
 		if not self.condition:
 			return _("Yes")
+
+		if not (self.preview_document and self.webhook_doctype):
+			return _("Select a document to check if it meets conditions.")
+
 		try:
-			doc = frappe.get_cached_doc(self.webhook_doctype, preview_document)
+			doc = frappe.get_cached_doc(self.webhook_doctype, self.preview_document)
 			met_condition = frappe.safe_eval(self.condition, eval_locals=get_context(doc))
 		except Exception as e:
-			frappe.local.message_log = []
 			return _("Failed to evaluate conditions: {}").format(e)
 		return _("Yes") if met_condition else _("No")
 
-	@frappe.whitelist()
-	def preview_request_body(self, preview_document):
+	@property
+	def preview_request_body(self):
+		if not (self.preview_document and self.webhook_doctype):
+			return _("Select a document to preview request data")
+
 		try:
-			doc = frappe.get_cached_doc(self.webhook_doctype, preview_document)
+			doc = frappe.get_cached_doc(self.webhook_doctype, self.preview_document)
 			return frappe.as_json(get_webhook_data(doc, self))
 		except Exception as e:
-			frappe.local.message_log = []
 			return _("Failed to compute request body: {}").format(e)
 
 
@@ -148,8 +158,7 @@ def get_context(doc):
 def enqueue_webhook(doc, webhook) -> None:
 	request_url = headers = data = r = None
 	try:
-		if not isinstance(webhook, Document):
-			webhook: Webhook = frappe.get_doc("Webhook", webhook.get("name"))
+		webhook: Webhook = frappe.get_doc("Webhook", webhook.get("name"))
 		request_url = webhook.request_url
 		if webhook.is_dynamic_url:
 			request_url = frappe.render_template(webhook.request_url, get_context(doc))
@@ -158,7 +167,7 @@ def enqueue_webhook(doc, webhook) -> None:
 
 	except Exception as e:
 		frappe.logger().debug({"enqueue_webhook_error": e})
-		log_request(webhook.name, doc.doctype, doc.name, request_url, headers, data)
+		log_request(webhook.name, doc.name, request_url, headers, data)
 		return
 
 	for i in range(3):
@@ -172,27 +181,23 @@ def enqueue_webhook(doc, webhook) -> None:
 			)
 			r.raise_for_status()
 			frappe.logger().debug({"webhook_success": r.text})
-			log_request(webhook.name, doc.doctype, doc.name, request_url, headers, data, r)
+			log_request(webhook.name, doc.name, request_url, headers, data, r)
 			break
 
 		except requests.exceptions.ReadTimeout as e:
 			frappe.logger().debug({"webhook_error": e, "try": i + 1})
-			log_request(webhook.name, doc.doctype, doc.name, request_url, headers, data)
+			log_request(webhook.name, doc.name, request_url, headers, data)
 
 		except Exception as e:
 			frappe.logger().debug({"webhook_error": e, "try": i + 1})
-			log_request(webhook.name, doc.doctype, doc.name, request_url, headers, data, r)
+			log_request(webhook.name, doc.name, request_url, headers, data, r)
 			sleep(3 * i + 1)
 			if i != 2:
 				continue
-			else:
-				if webhook.webhook_docevent == "workflow_transition":
-					raise e
 
 
 def log_request(
 	webhook: str,
-	doctype: str,
 	docname: str,
 	url: str,
 	headers: dict,
@@ -203,7 +208,6 @@ def log_request(
 		{
 			"doctype": "Webhook Request Log",
 			"webhook": webhook,
-			"reference_doctype": doctype,
 			"reference_document": docname,
 			"user": frappe.session.user if frappe.session.user else None,
 			"url": url,

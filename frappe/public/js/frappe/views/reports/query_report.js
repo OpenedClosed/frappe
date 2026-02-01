@@ -103,9 +103,9 @@ frappe.views.QueryReport = class QueryReport extends frappe.views.BaseList {
 
 	get_no_result_message() {
 		return `<div class="msg-box no-border">
-			<svg class="icon icon-xl mb-4" style="stroke: var(--text-light);">
-				<use href="#icon-table"></use>
-			</svg>
+			<div>
+				<img src="/assets/frappe/images/ui-states/list-empty-state.svg" alt="Generic Empty State" class="null-state">
+			</div>
 			<p>${__("Nothing to show")}</p>
 		</div>`;
 	}
@@ -531,17 +531,12 @@ frappe.views.QueryReport = class QueryReport extends frappe.views.BaseList {
 		const { filters = [] } = this.report_settings;
 
 		let filter_area = this.page.page_form;
-		this.filters = [];
-		if (this.report_settings.seperate_check_filters) this.setup_check_filter_area();
 		this.filters = filters
-			.map((df, index) => {
+			.map((df) => {
 				if (df.fieldtype === "Break") return;
-				let f;
-				if (df.fieldtype === "Check" && this.check_filter_area) {
-					f = this.page.add_field(df, this.check_filter_area);
-				} else {
-					f = this.page.add_field(df, filter_area);
-				}
+
+				let f = this.page.add_field(df, filter_area);
+
 				if (df.default) {
 					f.set_input(df.default);
 				}
@@ -576,73 +571,13 @@ frappe.views.QueryReport = class QueryReport extends frappe.views.BaseList {
 				return f;
 			})
 			.filter(Boolean);
-		if (this.report_settings.seperate_check_filters) this.move_check_filter_area();
-		if (this.report_settings.collapsible_filters) {
-			this.filters_hidden = true;
-			this.filter_row_length = this.get_filter_row_length();
-			this.add_collapse_button();
-			this.toggle_filter_visiblity();
-		}
+
 		this.refresh_filters_dependency();
 		if (this.filters.length === 0) {
 			// hide page form if no filters
 			this.page.hide_form();
 		} else {
 			this.page.show_form();
-		}
-	}
-
-	move_check_filter_area() {
-		this.page.page_form.append(this.check_filter_area);
-	}
-
-	setup_check_filter_area() {
-		let check_filter_area = "<div class='check-filter-area'> </div>";
-		this.page.page_form.append(check_filter_area);
-		this.check_filter_area = this.page.page_form.find(".check-filter-area");
-	}
-
-	get_filter_row_length() {
-		let max_width = document.documentElement.clientWidth;
-		let all_filters_position = this.filters.map((f) => f.wrapper.getBoundingClientRect().x);
-		let closest_width = all_filters_position.reduce(function (prev, curr) {
-			return Math.abs(curr - max_width) < Math.abs(prev - max_width) ? curr : prev;
-		});
-		return all_filters_position.indexOf(closest_width) + 1;
-	}
-
-	toggle_filter_visiblity() {
-		let icon_name;
-		if (this.filters_hidden) {
-			for (let i = this.filter_row_length; i < this.filters.length; i++) {
-				$(this.filters[i].wrapper).addClass("hidden");
-			}
-			this.check_filter_area.css("display", "none");
-			this.filters_hidden = false;
-			icon_name = "chevron-down";
-		} else {
-			for (let i = this.filter_row_length; i < this.filters.length; i++) {
-				$(this.filters[i].wrapper).removeClass("hidden");
-			}
-			this.check_filter_area.css("display", "flex");
-			this.filters_hidden = true;
-			icon_name = "chevron-up";
-		}
-		this.$collapse_button.find("use").attr("href", `#icon-${icon_name}`);
-	}
-
-	add_collapse_button() {
-		const me = this;
-		let filter_no = this.filter_row_length - 1;
-		if (this.filters[filter_no]) {
-			this.$collapse_button = $(`<div>${frappe.utils.icon("chevron-down", "md")}</div>`);
-			$(this.filters[filter_no].wrapper).append(this.$collapse_button);
-			$(this.filters[filter_no].wrapper).css("display", "flex");
-			$(this.filters[filter_no].wrapper).css("align-items", "center");
-			$(this.filters[filter_no].wrapper).css("gap", "5px");
-			this.$collapse_button.on("click", function () {
-				me.toggle_filter_visiblity();
-			});
 		}
 	}
 
@@ -808,7 +743,6 @@ frappe.views.QueryReport = class QueryReport extends frappe.views.BaseList {
 			.finally(() => {
 				this.hide_loading_screen();
 				this.update_url_with_filters();
-				this.report_settings.after_refresh?.(this);
 			});
 	}
 
@@ -1086,9 +1020,9 @@ frappe.views.QueryReport = class QueryReport extends frappe.views.BaseList {
 
 	show_loading_screen() {
 		const loading_state = `<div class="msg-box no-border">
-			<svg class="icon icon-xl mb-4" style="stroke: var(--text-light);">
-				<use href="#icon-table"></use>
-			</svg>
+			<div>
+				<img src="/assets/frappe/images/ui-states/list-empty-state.svg" alt="Generic Empty State" class="null-state">
+			</div>
 			<p>${__("Loading")}...</p>
 		</div>`;
 
@@ -1400,15 +1334,13 @@ frappe.views.QueryReport = class QueryReport extends frappe.views.BaseList {
 
 	get_filter_values(raise) {
 		// check for mandatory property for filters added via UI
-		if (raise) {
-			const mandatory = this.filters.filter((f) => f.df.reqd || f.df.mandatory);
-			const missing_mandatory = mandatory.filter((f) => !f.get_value());
-			if (missing_mandatory.length > 0) {
-				let message = __("Please set filters");
-				this.hide_loading_screen();
-				this.toggle_message(raise, message);
-				throw "Filter missing";
-			}
+		const mandatory = this.filters.filter((f) => f.df.reqd || f.df.mandatory);
+		const missing_mandatory = mandatory.filter((f) => !f.get_value());
+		if (raise && missing_mandatory.length > 0) {
+			let message = __("Please set filters");
+			this.hide_loading_screen();
+			this.toggle_message(raise, message);
+			throw "Filter missing";
 		}
 
 		raise && this.toggle_message(false);
@@ -1495,7 +1427,7 @@ frappe.views.QueryReport = class QueryReport extends frappe.views.BaseList {
 		frappe.render_grid({
 			template: print_settings.columns ? "print_grid" : custom_format,
 			title: __(this.report_name),
-			subtitle: filters_html,
+			subtitle: print_settings?.include_filters ? filters_html : null,
 			print_settings: print_settings,
 			landscape: landscape,
 			filters: this.get_filter_values(),
@@ -1525,7 +1457,7 @@ frappe.views.QueryReport = class QueryReport extends frappe.views.BaseList {
 		const template = print_settings.columns || !custom_format ? "print_grid" : custom_format;
 		const content = frappe.render_template(template, {
 			title: __(this.report_name),
-			subtitle: filters_html,
+			subtitle: print_settings?.include_filters ? filters_html : null,
 			filters: applied_filters,
 			data: data,
 			original_data: this.data,
@@ -1586,7 +1518,7 @@ frappe.views.QueryReport = class QueryReport extends frappe.views.BaseList {
 				const docfield = frappe.query_report.get_filter(fieldname).df;
 				const value = applied_filters[fieldname];
 
-				if (frappe.utils.is_empty(value) || docfield.hidden_due_to_dependency) {
+				if (docfield.hidden_due_to_dependency) {
 					return null;
 				}
 
@@ -1622,29 +1554,6 @@ frappe.views.QueryReport = class QueryReport extends frappe.views.BaseList {
 			});
 		}
 
-		if (this.report_settings.export_hidden_cols) {
-			const hidden_fields = [];
-			this.columns.forEach((column) => {
-				if (column.hidden) {
-					hidden_fields.push(column.label);
-				}
-			});
-			if (hidden_fields.length) {
-				extra_fields.push(
-					{
-						fieldname: "column_break_1",
-						fieldtype: "Column Break",
-					},
-					{
-						label: __("Include hidden columns"),
-						fieldname: "include_hidden_columns",
-						description: __("Hidden columns include: {0}", [hidden_fields.join(", ")]),
-						fieldtype: "Check",
-					}
-				);
-			}
-		}
-
 		this.export_dialog = frappe.report_utils.get_export_dialog(
 			__(this.report_name),
 			extra_fields,
@@ -1652,10 +1561,10 @@ frappe.views.QueryReport = class QueryReport extends frappe.views.BaseList {
 				file_format,
 				include_indentation,
 				include_filters,
+				export_in_background,
 				include_hidden_columns,
 				csv_delimiter,
 				csv_quoting,
-				csv_decimal_sep,
 			}) => {
 				this.make_access_log("Export", file_format);
 
@@ -1679,7 +1588,6 @@ frappe.views.QueryReport = class QueryReport extends frappe.views.BaseList {
 				if (visible_idx.length + 1 === this.data?.length) {
 					visible_idx.push(visible_idx.length);
 				}
-
 				const args = {
 					cmd: "frappe.desk.query_report.export_query",
 					report_name: this.report_name,
@@ -1690,14 +1598,19 @@ frappe.views.QueryReport = class QueryReport extends frappe.views.BaseList {
 					visible_idx,
 					csv_delimiter,
 					csv_quoting,
-					csv_decimal_sep,
 					include_indentation,
 					include_filters,
+					export_in_background,
 					include_hidden_columns,
 				};
-
-				open_url_post(frappe.request.url, args);
-
+				if (export_in_background) {
+					frappe.call({
+						method: args.cmd,
+						args,
+					});
+				} else {
+					open_url_post(frappe.request.url, args);
+				}
 				this.export_dialog.hide();
 			}
 		);
@@ -1785,7 +1698,8 @@ frappe.views.QueryReport = class QueryReport extends frappe.views.BaseList {
 						false,
 						(print_settings) => this.print_report(print_settings),
 						this.report_doc.letter_head,
-						this.get_visible_columns()
+						this.get_visible_columns(),
+						true
 					);
 					this.add_portrait_warning(dialog);
 				},
@@ -1799,7 +1713,8 @@ frappe.views.QueryReport = class QueryReport extends frappe.views.BaseList {
 						false,
 						(print_settings) => this.pdf_report(print_settings),
 						this.report_doc.letter_head,
-						this.get_visible_columns()
+						this.get_visible_columns(),
+						true
 					);
 
 					this.add_portrait_warning(dialog);
@@ -2101,16 +2016,11 @@ frappe.views.QueryReport = class QueryReport extends frappe.views.BaseList {
 			this.page.main
 		);
 		if (this.tree_report) {
-			this.$tree_footer = $(`<div class="tree-footer col-md-3">
-				<div class="input-group">
-				  <input id="tree-level" type="number" class="form-control" aria-label="Tree Level" value="2">
-					<button class="btn btn-xs btn-secondary" data-action="set_tree_level">
-						${__("Set Level")}</button>
-					<button class="btn btn-xs btn-secondary" data-action="expand_all_rows">
-						${__("Expand All")}</button>
-					<button class="btn btn-xs btn-secondary" data-action="collapse_all_rows">
-						${__("Collapse All")}</button>
-				</div>
+			this.$tree_footer = $(`<div class="tree-footer col-md-6">
+				<button class="btn btn-xs btn-default" data-action="expand_all_rows">
+					${__("Expand All")}</button>
+				<button class="btn btn-xs btn-default" data-action="collapse_all_rows">
+					${__("Collapse All")}</button>
 			</div>`);
 			$(this.$report_footer).append(this.$tree_footer);
 			this.$tree_footer.find("[data-action=collapse_all_rows]").show();
@@ -2129,47 +2039,18 @@ frappe.views.QueryReport = class QueryReport extends frappe.views.BaseList {
 
 	expand_all_rows() {
 		this.$tree_footer.find("[data-action=expand_all_rows]").hide();
-		let rows = this.datatable.rowmanager.datamanager.getRows();
-		let maxDepth = rows.reduce((max, row) => {
-			return Math.max(max, row.meta.indent || 0);
-		}, 0);
-		var treeLevel = maxDepth + 1;
-		this.$tree_footer.find("#tree-level").val(treeLevel);
 		this.datatable.rowmanager.expandAllNodes();
 		this.$tree_footer.find("[data-action=collapse_all_rows]").show();
 	}
 
 	collapse_all_rows() {
 		this.$tree_footer.find("[data-action=collapse_all_rows]").hide();
-		this.$tree_footer.find("#tree-level").val(1);
 		this.datatable.rowmanager.collapseAllNodes();
 		this.$tree_footer.find("[data-action=expand_all_rows]").show();
 	}
 
-	set_tree_level() {
-		var inputVal = parseInt(this.$tree_footer.find("#tree-level").val(), 10) || 0;
-		let rows = this.datatable.rowmanager.datamanager.getRows();
-		let maxDepth = rows.reduce((max, row) => {
-			return Math.max(max, row.meta.indent || 0);
-		}, 0);
-		var treeLevel = Math.min(maxDepth + 1, Math.max(1, inputVal));
-		var treeDepth = treeLevel - 1;
-		this.$tree_footer.find("#tree-level").val(treeLevel);
-		if (treeDepth === 0) {
-			this.$tree_footer.find("[data-action=collapse_all_rows]").hide();
-		} else {
-			this.$tree_footer.find("[data-action=collapse_all_rows]").show();
-		}
-		this.datatable.rowmanager.setTreeDepth(treeDepth);
-		if (treeDepth === 0) {
-			this.$tree_footer.find("[data-action=expand_all_rows]").show();
-		} else {
-			this.$tree_footer.find("[data-action=expand_all_rows]").hide();
-		}
-	}
-
 	message_div(message) {
-		return `<div class='flex justify-center align-center text-muted' style='height: calc(100vh - 280px);'>
+		return `<div class='flex justify-center align-center text-muted' style='height: 50vh;'>
 			<div>${message}</div>
 		</div>`;
 	}

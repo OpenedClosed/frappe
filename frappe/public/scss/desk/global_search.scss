@@ -16,9 +16,11 @@
 		}
 
 		.search-input {
-			margin-left: 25px;
+			padding-left: 25px;
+			padding-bottom: var(--padding-md);
 			border-radius: 0;
 			background: var(--modal-bg);
+			border-bottom: 1px solid var(--border-color);
 
 			&:focus {
 				outline: none;
@@ -28,7 +30,7 @@
 
 		.search-icon {
 			position: absolute;
-			top: 10px;
+			top: 15px;
 			z-index: 6;
 		}
 	}

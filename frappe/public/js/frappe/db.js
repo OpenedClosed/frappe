@@ -24,19 +24,11 @@ frappe.db = {
 			});
 		});
 	},
-	exists: function (doctype, nameOrFilters) {
+	exists: function (doctype, name) {
 		return new Promise((resolve) => {
-			let filters;
-			if (typeof nameOrFilters === "string") {
-				// may be cached and more effecient
-				frappe.db.get_value(doctype, { name: nameOrFilters }, "name").then((r) => {
-					r.message && r.message.name ? resolve(true) : resolve(false);
-				});
-			} else if (typeof nameOrFilters === "object") {
-				frappe.db.count(doctype, { filters: nameOrFilters, limit: 1 }).then((count) => {
-					resolve(count > 0);
-				});
-			}
+			frappe.db.get_value(doctype, { name: name }, "name").then((r) => {
+				r.message && r.message.name ? resolve(true) : resolve(false);
+			});
 		});
 	},
 	get_value: function (doctype, filters, fieldname, callback, parent_doc) {
@@ -102,7 +94,7 @@ frappe.db = {
 			frappe.call("frappe.client.delete", { doctype, name }, (r) => resolve(r.message));
 		});
 	},
-	count: function (doctype, args = {}, cache = false) {
+	count: function (doctype, args = {}) {
 		let filters = args.filters || {};
 		let limit = args.limit;
 
@@ -115,18 +107,13 @@ frappe.db = {
 
 		const fields = [];
 
-		return frappe.xcall(
-			"frappe.desk.reportview.get_count",
-			{
-				doctype,
-				filters,
-				fields,
-				distinct,
-				limit,
-			},
-			cache ? "GET" : "POST",
-			{ cache }
-		);
+		return frappe.xcall("frappe.desk.reportview.get_count", {
+			doctype,
+			filters,
+			fields,
+			distinct,
+			limit,
+		});
 	},
 	get_link_options(doctype, txt = "", filters = {}) {
 		return new Promise((resolve) => {

@@ -7,8 +7,6 @@ import datetime
 import json
 import re
 from collections import Counter
-from collections.abc import Mapping, Sequence
-from functools import cached_property
 
 import frappe
 import frappe.defaults
@@ -17,12 +15,11 @@ import frappe.share
 from frappe import _
 from frappe.core.doctype.server_script.server_script_utils import get_server_script_map
 from frappe.database.utils import DefaultOrderBy, FallBackDateTimeStr, NestedSetHierarchy
-from frappe.model import OPTIONAL_FIELDS, get_permitted_fields
+from frappe.model import OPTIONAL_FIELDS, get_permitted_fields, optional_fields
 from frappe.model.meta import get_table_columns
 from frappe.model.utils import is_virtual_doctype
 from frappe.model.utils.user_settings import get_user_settings, update_user_settings
 from frappe.query_builder.utils import Column
-from frappe.types import Filters, FilterSignature, FilterTuple
 from frappe.utils import (
 	cint,
 	cstr,
@@ -30,6 +27,7 @@ from frappe.utils import (
 	get_filter,
 	get_time,
 	get_timespan_date_range,
+	make_filter_tuple,
 )
 from frappe.utils.data import DateTimeLikeObject, get_datetime, getdate, sbool
 
@@ -47,7 +45,6 @@ STRICT_FIELD_PATTERN = re.compile(r".*/\*.*")
 STRICT_UNION_PATTERN = re.compile(r".*\s(union).*\s")
 ORDER_GROUP_PATTERN = re.compile(r".*[^a-z0-9-_ ,`'\"\.\(\)].*")
 SPECIAL_FIELD_CHARS = frozenset(("(", "`", ".", "'", '"', "*"))
-# XXX: These are just matching brackets to not confuse code formatters: ))
 
 
 class DatabaseQuery:
@@ -67,16 +64,12 @@ class DatabaseQuery:
 		self.permission_map = {}
 		self.shared = []
 		self._fetch_shared_documents = False
-		self._metas = {}
 
-	@cached_property
+	@property
 	def doctype_meta(self):
-		return self.get_meta(self.doctype)
-
-	def get_meta(self, doctype: str):
-		if doctype not in self._metas:
-			self._metas[doctype] = frappe.get_meta(doctype)
-		return self._metas[doctype]
+		if not hasattr(self, "_doctype_meta"):
+			self._doctype_meta = frappe.get_meta(self.doctype)
+		return self._doctype_meta
 
 	@property
 	def query_tables(self):
@@ -85,8 +78,8 @@ class DatabaseQuery:
 	def execute(
 		self,
 		fields=None,
-		filters: FilterSignature | str | None = None,
-		or_filters: FilterSignature | None = None,
+		filters=None,
+		or_filters=None,
 		docstatus=None,
 		group_by=None,
 		order_by=DefaultOrderBy,
@@ -107,6 +100,7 @@ class DatabaseQuery:
 		save_user_settings=False,
 		save_user_settings_fields=False,
 		update=None,
+		add_total_row=None,
 		user_settings=None,
 		reference_doctype=None,
 		run=True,
@@ -116,8 +110,6 @@ class DatabaseQuery:
 		*,
 		parent_doctype=None,
 	) -> list:
-		self.user = user or frappe.session.user
-
 		if not ignore_permissions:
 			self.check_read_permission(self.doctype, parent_doctype=parent_doctype)
 
@@ -142,21 +134,9 @@ class DatabaseQuery:
 			limit_page_length = page_length
 		if limit:
 			limit_page_length = limit
-		if as_list and not isinstance(self.fields, (Sequence | str)) and len(self.fields) > 1:
-			frappe.throw(_("Fields must be a list or tuple when as_list is enabled"))
 
-		self.filters: Filters
-		self.or_filters: Filters
-		for k, _filters in {
-			"filters": filters or Filters(),
-			"or_filters": or_filters or Filters(),
-		}.items():
-			if isinstance(_filters, str):
-				_filters = json.loads(_filters)
-			if not isinstance(_filters, Filters):
-				_filters = Filters(_filters, doctype=self.doctype)
-			setattr(self, k, _filters)
-
+		self.filters = filters or []
+		self.or_filters = or_filters or []
 		self.docstatus = docstatus or []
 		self.group_by = group_by
 		self.order_by = order_by
@@ -169,6 +149,7 @@ class DatabaseQuery:
 		self.as_list = as_list
 		self.ignore_ifnull = ignore_ifnull
 		self.flags.ignore_permissions = ignore_permissions
+		self.user = user or frappe.session.user
 		self.update = update
 		self.user_settings_fields = copy.deepcopy(self.fields)
 		self.run = run
@@ -199,7 +180,7 @@ class DatabaseQuery:
 				"pluck": pluck,
 				"parent_doctype": parent_doctype,
 			} | self.__dict__
-			return frappe.call(controller.get_list, args=kwargs, **kwargs)
+			return controller.get_list(kwargs)
 
 		self.columns = self.get_table_columns()
 
@@ -344,7 +325,7 @@ from {tables}
 		return args
 
 	def parse_args(self):
-		"""Convert fields and filters from strings to list, dicts."""
+		"""Convert fields and filters from strings to list, dicts"""
 		if isinstance(self.fields, str):
 			if self.fields == "*":
 				self.fields = ["*"]
@@ -365,7 +346,7 @@ from {tables}
 				if " as " in field:
 					field, alias = field.split(" as ", 1)
 				linked_fieldname, fieldname = field.split(".", 1)
-				linked_field = self.get_meta(self.doctype).get_field(linked_fieldname)
+				linked_field = frappe.get_meta(self.doctype).get_field(linked_fieldname)
 				# this is not a link field
 				if not linked_field:
 					continue
@@ -378,6 +359,16 @@ from {tables}
 				if alias:
 					field = f"{field} as {alias}"
 				self.fields[self.fields.index(original_field)] = field
+
+		for filter_name in ["filters", "or_filters"]:
+			filters = getattr(self, filter_name)
+			if isinstance(filters, str):
+				filters = json.loads(filters)
+
+			if isinstance(filters, dict):
+				fdict = filters
+				filters = [make_filter_tuple(self.doctype, key, value) for key, value in fdict.items()]
+			setattr(self, filter_name, filters)
 
 	def sanitize_fields(self):
 		"""
@@ -394,8 +385,6 @@ from {tables}
 			"concat",
 			"concat_ws",
 			"if",
-			"ifnull",
-			"nullif",
 			"coalesce",
 			"connection_id",
 			"current_user",
@@ -406,6 +395,7 @@ from {tables}
 			"user",
 			"version",
 			"global",
+			"sleep",
 		]
 
 		def _raise_exception():
@@ -424,16 +414,19 @@ from {tables}
 			if SUB_QUERY_PATTERN.match(field):
 				# Check for subquery anywhere in the field, not just at the beginning
 				if "(" in lower_field:
-					location = lower_field.index("(")
-					subquery_token = lower_field[location + 1 :].lstrip().split(" ", 1)[0]
-					if any(keyword in subquery_token for keyword in blacklisted_keywords):
-						_raise_exception()
-
-				function = lower_field.split("(", 1)[0].rstrip()
-				if function in blacklisted_functions:
-					frappe.throw(
-						_("Use of function {0} in field is restricted").format(function), exc=frappe.DataError
-					)
+					# Check all parentheses pairs, not just the first one
+					paren_start = 0
+					while True:
+						location = lower_field.find("(", paren_start)
+						if location == -1:
+							break
+						token = lower_field[location + 1 :].lstrip().split(" ", 1)[0]
+						if any(
+							re.search(r"\b" + re.escape(keyword) + r"\b", token)
+							for keyword in blacklisted_keywords + blacklisted_functions
+						):
+							_raise_exception()
+						paren_start = location + 1
 
 				if "@" in lower_field:
 					# prevent access to global variables
@@ -469,7 +462,7 @@ from {tables}
 		# add tables from fields
 		if self.fields:
 			for field in self.fields:
-				if "tab" not in field or "." not in field or any(x for x in sql_functions if x in field):
+				if not ("tab" in field and "." in field) or any(x for x in sql_functions if x in field):
 					continue
 
 				table_name = field.split(".", 1)[0]
@@ -563,11 +556,27 @@ from {tables}
 
 	def set_optional_columns(self):
 		"""Removes optional columns like `_user_tags`, `_comments` etc. if not in table"""
+		# remove from fields
+		to_remove = []
+		for fld in self.fields:
+			to_remove.extend(fld for f in optional_fields if f in fld and f not in self.columns)
+		for fld in to_remove:
+			del self.fields[self.fields.index(fld)]
 
-		self.fields[:] = [f for f in self.fields if f not in OPTIONAL_FIELDS or f in self.columns]
-		self.filters[:] = [
-			f for f in self.filters if f.fieldname not in OPTIONAL_FIELDS or f.fieldname in self.columns
-		]
+		# remove from filters
+		to_remove = []
+		for each in self.filters:
+			if isinstance(each, str):
+				each = [each]
+
+			to_remove.extend(
+				each for element in each if element in optional_fields and element not in self.columns
+			)
+		for each in to_remove:
+			if isinstance(self.filters, dict):
+				del self.filters[each]
+			else:
+				self.filters.remove(each)
 
 	def build_conditions(self):
 		self.conditions = []
@@ -581,10 +590,13 @@ from {tables}
 			if match_conditions:
 				self.conditions.append(f"({match_conditions})")
 
-	def build_filter_conditions(self, filters: Filters, conditions: list, ignore_permissions=None):
+	def build_filter_conditions(self, filters, conditions: list, ignore_permissions=None):
 		"""build conditions from user filters"""
 		if ignore_permissions is not None:
 			self.flags.ignore_permissions = ignore_permissions
+
+		if isinstance(filters, dict):
+			filters = [filters]
 
 		for f in filters:
 			conditions.append(self.prepare_filter_condition(f))
@@ -613,6 +625,7 @@ from {tables}
 		if self.flags.ignore_permissions:
 			return
 
+		asterisk_fields = []
 		permitted_fields = set(
 			get_permitted_fields(
 				doctype=self.doctype,
@@ -623,10 +636,7 @@ from {tables}
 		)
 		permitted_child_table_fields = {}
 
-		# Create a copy of the fields list and reverse it to avoid index issues when removing fields
-		fields_to_check = list(enumerate(self.fields))[::-1]
-
-		for i, field in fields_to_check:
+		for i, field in enumerate(self.fields):
 			# field: 'count(distinct `tabPhoto`.name) as total_count'
 			# column: 'tabPhoto.name'
 			# field: 'count(`tabPhoto`.name) as total_count'
@@ -636,10 +646,9 @@ from {tables}
 				continue
 
 			column = columns[0]
-			# handle * fields
 			if column == "*" and "*" in field:
 				if not in_function("*", field):
-					self.fields[i : i + 1] = permitted_fields
+					asterisk_fields.append(i)
 				continue
 
 			# handle pseudo columns
@@ -694,9 +703,14 @@ from {tables}
 			else:
 				self.remove_field(i)
 
-	def prepare_filter_condition(self, ft: FilterTuple) -> str:
-		"""Return a filter condition in the format:
+		# handle * fields
+		j = 0
+		for i in asterisk_fields:
+			self.fields[i + j : i + j + 1] = permitted_fields
+			j = j + len(permitted_fields) - 1
 
+	def prepare_filter_condition(self, f):
+		"""Returns a filter condition in the format:
 		ifnull(`tabDocType`.`fieldname`, fallback) operator "value"
 		"""
 
@@ -705,7 +719,7 @@ from {tables}
 		from frappe.boot import get_additional_filters_from_hooks
 
 		additional_filters_config = get_additional_filters_from_hooks()
-		f: FilterTuple = get_filter(self.doctype, ft, additional_filters_config)
+		f = get_filter(self.doctype, f, additional_filters_config)
 
 		tname = "`tab" + f.doctype + "`"
 		if tname not in self.tables:
@@ -716,17 +730,15 @@ from {tables}
 		if f.operator.lower() in additional_filters_config:
 			f.update(get_additional_filter_field(additional_filters_config, f, f.value))
 
-		meta = self.get_meta(f.doctype)
-		df = meta.get("fields", {"fieldname": f.fieldname})
-		df = df[0] if df else None
+		meta = frappe.get_meta(f.doctype)
 
 		# primary key is never nullable, modified is usually indexed by default and always present
 		can_be_null = f.fieldname not in ("name", "modified", "creation")
 
-		value = None
-
 		# prepare in condition
 		if f.operator.lower() in NestedSetHierarchy:
+			values = f.value or ""
+
 			# TODO: handle list and tuple
 			# if not isinstance(values, (list, tuple)):
 			# 	values = values.split(",")
@@ -772,33 +784,30 @@ from {tables}
 				"not in" if f.operator.lower() in ("not ancestors of", "not descendants of") else "in"
 			)
 
-		if f.operator.lower() in ("in", "not in"):
+		elif f.operator.lower() in ("in", "not in"):
 			# if values contain '' or falsy values then only coalesce column
 			# for `in` query this is only required if values contain '' or values are empty.
 			# for `not in` queries we can't be sure as column values might contain null.
-			can_be_null &= not getattr(df, "not_nullable", False)
 			if f.operator.lower() == "in":
 				can_be_null &= not f.value or any(v is None or v == "" for v in f.value)
 
-			if value is None:
-				values = f.value or ""
-				if isinstance(values, str):
-					values = values.split(",")
+			values = f.value or ""
+			if isinstance(values, str):
+				values = values.split(",")
 
-				fallback = "''"
-				value = [frappe.db.escape((cstr(v) or "").strip(), percent=False) for v in values]
-				if len(value):
-					value = f"({', '.join(value)})"
-				else:
-					value = "('')"
+			fallback = "''"
+			value = [frappe.db.escape((cstr(v) or "").strip(), percent=False) for v in values]
+			if len(value):
+				value = f"({', '.join(value)})"
+			else:
+				value = "('')"
 
 		else:
 			escape = True
+			df = meta.get("fields", {"fieldname": f.fieldname})
+			df = df[0] if df else None
 
-			if df and (
-				df.fieldtype in ("Check", "Float", "Int", "Currency", "Percent")
-				or getattr(df, "not_nullable", False)
-			):
+			if df and df.fieldtype in ("Check", "Float", "Int", "Currency", "Percent"):
 				can_be_null = False
 
 			if f.operator.lower() in ("previous", "next", "timespan"):
@@ -845,7 +854,7 @@ from {tables}
 					can_be_null = False
 				elif f.value == "not set":
 					f.operator = "="
-					can_be_null = not getattr(df, "not_nullable", False)
+
 				f.value = value = ""
 
 			elif df and df.fieldtype == "Date":
@@ -936,8 +945,7 @@ from {tables}
 		role_permissions = frappe.permissions.get_role_permissions(self.doctype_meta, user=self.user)
 		if (
 			not self.doctype_meta.istable
-			and not role_permissions.get("select")
-			and not role_permissions.get("read")
+			and not (role_permissions.get("select") or role_permissions.get("read"))
 			and not self.flags.ignore_permissions
 			and not has_any_user_permission_for_doctype(self.doctype, self.user, self.reference_doctype)
 		):
@@ -996,6 +1004,7 @@ from {tables}
 		)
 
 	def add_user_permissions(self, user_permissions):
+		doctype_link_fields = []
 		doctype_link_fields = self.doctype_meta.get_link_fields()
 
 		# append current doctype with fieldname as 'name' as first link field
@@ -1093,20 +1102,20 @@ from {tables}
 				if self.doctype_meta.sort_field and "," in self.doctype_meta.sort_field:
 					# multiple sort given in doctype definition
 					# Example:
-					# `idx desc, creation desc`
+					# `idx desc, modified desc`
 					# will covert to
-					# `tabItem`.`idx` desc, `tabItem`.`creation` desc
+					# `tabItem`.`idx` desc, `tabItem`.`modified` desc
 					args.order_by = ", ".join(
 						f"`tab{self.doctype}`.`{f_split[0].strip()}` {f_split[1].strip()}"
 						for f in self.doctype_meta.sort_field.split(",")
 						if (f_split := f.split(maxsplit=2))
 					)
 				else:
-					sort_field = self.doctype_meta.sort_field or "creation"
+					sort_field = self.doctype_meta.sort_field or "modified"
 					sort_order = (self.doctype_meta.sort_field and self.doctype_meta.sort_order) or "desc"
 					if self.order_by:
 						args.order_by = (
-							f"`tab{self.doctype}`.`{sort_field or 'creation'}` {sort_order or 'desc'}"
+							f"`tab{self.doctype}`.`{sort_field or 'modified'}` {sort_order or 'desc'}"
 						)
 
 	def validate_order_by_and_group_by(self, parameters: str):
@@ -1125,7 +1134,7 @@ from {tables}
 			r"select\b.*\bfrom",
 		}
 
-		if any(re.search("\b" + pattern + "\b", _lower) for pattern in subquery_indicators):
+		if any(re.search(r"\b" + pattern + r"\b", _lower) for pattern in subquery_indicators):
 			frappe.throw(_("Cannot use sub-query here."))
 
 		blacklisted_sql_functions = {
@@ -1138,6 +1147,10 @@ from {tables}
 			"version",
 			"substr",
 			"substring",
+			"updatexml",
+			"load_file",
+			"session_user",
+			"system_user",
 		}
 
 		for field in parameters.split(","):
@@ -1168,9 +1181,8 @@ from {tables}
 				continue
 
 			r._comment_count = 0
-			if "_comments" in r and r._comments:
-				# perf: Avoid parsing _comments, they can be huge and this is just a "UX feature"
-				r._comment_count = r._comments.count('"comment"')
+			if "_comments" in r:
+				r._comment_count = len(json.loads(r._comments or "[]"))
 
 	def update_user_settings(self):
 		# update user settings if new search
@@ -1203,7 +1215,8 @@ def cast_name(column: str) -> str:
 	Example:
 	input - "ifnull(`tabBlog Post`.`name`, '')=''"
 	output - "ifnull(cast(`tabBlog Post`.`name` as varchar), '')=''" """
-	if frappe.db.db_type != "postgres":
+
+	if frappe.db.db_type == "mariadb":
 		return column
 
 	kwargs = {"string": column}
@@ -1243,9 +1256,9 @@ def get_order_by(doctype, meta):
 	if meta.sort_field and "," in meta.sort_field:
 		# multiple sort given in doctype definition
 		# Example:
-		# `idx desc, creation desc`
+		# `idx desc, modified desc`
 		# will covert to
-		# `tabItem`.`idx` desc, `tabItem`.`creation` desc
+		# `tabItem`.`idx` desc, `tabItem`.`modified` desc
 		order_by = ", ".join(
 			f"`tab{doctype}`.`{f_split[0].strip()}` {f_split[1].strip()}"
 			for f in meta.sort_field.split(",")
@@ -1253,9 +1266,13 @@ def get_order_by(doctype, meta):
 		)
 
 	else:
-		sort_field = meta.sort_field or "creation"
+		sort_field = meta.sort_field or "modified"
 		sort_order = (meta.sort_field and meta.sort_order) or "desc"
-		order_by = f"`tab{doctype}`.`{sort_field}` {sort_order}"
+		order_by = f"`tab{doctype}`.`{sort_field or 'modified'}` {sort_order or 'desc'}"
+
+	# draft docs always on top
+	if meta.is_submittable:
+		order_by = f"`tab{doctype}`.docstatus asc, {order_by}"
 
 	return order_by
 
@@ -1357,7 +1374,7 @@ def get_date_range(operator: str, value: str):
 
 
 def requires_owner_constraint(role_permissions):
-	"""Return True if "select" or "read" isn't available without being creator."""
+	"""Returns True if "select" or "read" isn't available without being creator."""
 
 	if not role_permissions.get("has_if_owner_enabled"):
 		return

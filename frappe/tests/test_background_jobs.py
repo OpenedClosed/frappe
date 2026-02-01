@@ -3,11 +3,10 @@ from contextlib import contextmanager
 from unittest.mock import patch
 
 from rq import Queue
-from werkzeug.local import Local
 
 import frappe
 from frappe.core.doctype.rq_job.rq_job import remove_failed_jobs
-from frappe.tests import IntegrationTestCase
+from frappe.tests.utils import FrappeTestCase
 from frappe.utils.background_jobs import (
 	RQ_JOB_FAILURE_TTL,
 	RQ_RESULTS_TTL,
@@ -18,7 +17,7 @@ from frappe.utils.background_jobs import (
 )
 
 
-class TestBackgroundJobs(IntegrationTestCase):
+class TestBackgroundJobs(FrappeTestCase):
 	def test_remove_failed_jobs(self):
 		frappe.enqueue(method="frappe.tests.test_background_jobs.fail_function", queue="short")
 		# wait for enqueued job to execute
@@ -94,7 +93,7 @@ def after_job(*args, **kwargs):
 @contextmanager
 def freeze_local():
 	locals = frappe.local
-	frappe.local = Local()
+	frappe.local = frappe.Local()
 	yield locals
 	frappe.local = locals
 

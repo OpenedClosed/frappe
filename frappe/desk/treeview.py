@@ -9,19 +9,18 @@ from frappe import _
 def get_all_nodes(doctype, label, parent, tree_method, **filters):
 	"""Recursively gets all data from tree nodes"""
 
-	if "cmd" in filters:
-		del filters["cmd"]
+	filters.pop("cmd", None)
 	filters.pop("data", None)
 
 	tree_method = frappe.get_attr(tree_method)
 
-	frappe.is_whitelisted(tree_method)
+	if tree_method not in frappe.whitelisted:
+		frappe.throw(_("Not Permitted"), frappe.PermissionError)
 
 	data = tree_method(doctype, parent, **filters)
 	out = [dict(parent=label, data=data)]
 
-	if "is_root" in filters:
-		del filters["is_root"]
+	filters.pop("is_root", None)
 	to_check = [d.get("value") for d in data if d.get("expandable")]
 
 	while to_check:
@@ -36,17 +35,13 @@ def get_all_nodes(doctype, label, parent, tree_method, **filters):
 
 
 @frappe.whitelist()
-def get_children(doctype, parent="", include_disabled=False, **filters):
-	if isinstance(include_disabled, str):
-		include_disabled = frappe.sbool(include_disabled)
-	return _get_children(doctype, parent, include_disabled=include_disabled)
+def get_children(doctype, parent="", **filters):
+	return _get_children(doctype, parent)
 
 
-def _get_children(doctype, parent="", ignore_permissions=False, include_disabled=False):
+def _get_children(doctype, parent="", ignore_permissions=False):
 	parent_field = "parent_" + frappe.scrub(doctype)
 	filters = [[f"ifnull(`{parent_field}`,'')", "=", parent], ["docstatus", "<", 2]]
-	if frappe.db.has_column(doctype, "disabled") and not include_disabled:
-		filters.append(["disabled", "=", False])
 
 	meta = frappe.get_meta(doctype)
 
@@ -82,8 +77,6 @@ def make_tree_args(**kwarg):
 	if kwarg["is_root"] == "true":
 		kwarg["is_root"] = True
 
-	parent = kwarg.get("parent") or kwarg.get(parent_field)
-	if doctype != parent:
-		kwarg.update({parent_field: parent})
+	kwarg.update({parent_field: kwarg.get("parent") or kwarg.get(parent_field)})
 
 	return frappe._dict(kwarg)

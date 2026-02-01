@@ -12,7 +12,7 @@ from frappe.desk.reportview import validate_args
 from frappe.model.db_query import check_parent_permission
 from frappe.model.utils import is_virtual_doctype
 from frappe.utils import get_safe_filters
-from frappe.utils.caching import http_cache
+from frappe.utils.deprecations import deprecated
 
 if TYPE_CHECKING:
 	from frappe.model.document import Document
@@ -38,7 +38,7 @@ def get_list(
 	as_dict: bool = True,
 	or_filters=None,
 ):
-	"""Return a list of records by filters, fields, ordering and limit.
+	"""Returns a list of records by filters, fields, ordering and limit
 
 	:param doctype: DocType of the data to be queried
 	:param fields: fields to be returned. Default is `name`
@@ -74,7 +74,7 @@ def get_count(doctype, filters=None, debug=False, cache=False):
 
 @frappe.whitelist()
 def get(doctype, name=None, filters=None, parent=None):
-	"""Return a document by name or filters.
+	"""Returns a document by name or filters
 
 	:param doctype: DocType of the document to be returned
 	:param name: return document of this `name`
@@ -97,7 +97,7 @@ def get(doctype, name=None, filters=None, parent=None):
 
 @frappe.whitelist()
 def get_value(doctype, fieldname, filters=None, as_dict=True, debug=False, parent=None):
-	"""Return a value from a document.
+	"""Returns a value form a document
 
 	:param doctype: DocType to be queried
 	:param fieldname: Field to be returned (default `name`)
@@ -312,7 +312,7 @@ def get_doc_permissions(doctype: str, docname: str):
 	:param doctype: DocType of the document to be evaluated
 	:param docname: `name` of the document to be evaluated
 	"""
-	doc = frappe.get_lazy_doc(doctype, docname)
+	doc = frappe.get_doc(doctype, docname)
 	return {"permissions": frappe.permissions.get_doc_permissions(doc)}
 
 
@@ -325,17 +325,36 @@ def get_password(doctype: str, name: str, fieldname: str):
 	:param fieldname: `fieldname` of the password property
 	"""
 	frappe.only_for("System Manager")
-	return frappe.get_lazy_doc(doctype, name).get_password(fieldname)
+	return frappe.get_doc(doctype, name).get_password(fieldname)
 
 
-from frappe.deprecation_dumpster import get_js as _get_js
+@frappe.whitelist()
+@deprecated
+def get_js(items):
+	"""Load JS code files.  Will also append translations
+	and extend `frappe._messages`
 
-get_js = frappe.whitelist()(_get_js)
+	:param items: JSON list of paths of the js files to be loaded."""
+	items = json.loads(items)
+	out = []
+	for src in items:
+		src = src.strip("/").split("/")
+
+		if ".." in src or src[0] != "assets":
+			frappe.throw(_("Invalid file path: {0}").format("/".join(src)))
+
+		contentpath = os.path.join(frappe.local.sites_path, *src)
+		with open(contentpath) as srcfile:
+			code = frappe.utils.cstr(srcfile.read())
+
+		out.append(code)
+
+	return out
 
 
 @frappe.whitelist(allow_guest=True)
 def get_time_zone():
-	"""Return the default time zone."""
+	"""Returns default time zone"""
 	return {"time_zone": frappe.defaults.get_defaults().get("time_zone")}
 
 
@@ -361,7 +380,7 @@ def attach_file(
 	:param is_private: Attach file as private file (1 or 0)
 	:param docfield: file to attach to (optional)"""
 
-	doc = frappe.get_lazy_doc(doctype, docname)
+	doc = frappe.get_doc(doctype, docname)
 	doc.check_permission()
 
 	file = frappe.get_doc(
@@ -386,7 +405,6 @@ def attach_file(
 
 
 @frappe.whitelist()
-@http_cache(max_age=10 * 60)
 def is_document_amended(doctype: str, docname: str):
 	if frappe.permissions.has_permission(doctype):
 		try:
@@ -434,11 +452,7 @@ def validate_link(doctype: str, docname: str, fields=None):
 	values.name = frappe.db.get_value(doctype, docname, cache=True)
 
 	fields = frappe.parse_json(fields)
-	if not values.name:
-		return values
-
-	if not fields:
-		frappe.local.response_headers.set("Cache-Control", "private,max-age=1800,stale-while-revalidate=7200")
+	if not values.name or not fields:
 		return values
 
 	try:
@@ -457,7 +471,8 @@ def validate_link(doctype: str, docname: str, fields=None):
 
 
 def insert_doc(doc) -> "Document":
-	"""Insert document and return parent document object with appended child document if `doc` is child document else return the inserted document object.
+	"""Inserts document and returns parent document object with appended child document
+	if `doc` is child document else returns the inserted document object
 
 	:param doc: doc to insert (dict)"""
 

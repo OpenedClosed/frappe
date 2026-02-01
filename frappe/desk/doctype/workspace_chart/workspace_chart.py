@@ -20,5 +20,4 @@ class WorkspaceChart(Document):
 		parentfield: DF.Data
 		parenttype: DF.Data
 	# end: auto-generated types
-
 	pass

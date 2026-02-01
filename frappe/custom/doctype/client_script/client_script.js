@@ -17,7 +17,7 @@ frappe.ui.form.on("Client Script", {
 				frappe.model.with_doctype(frm.doc.dt, () => {
 					const child_tables = frappe.meta
 						.get_docfields(frm.doc.dt, null, {
-							fieldtype: ["in", ["Table", "Table MultiSelect"]],
+							fieldtype: "Table",
 						})
 						.map((df) => df.options);
 

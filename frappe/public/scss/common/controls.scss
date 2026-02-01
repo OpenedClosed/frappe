@@ -374,7 +374,7 @@ textarea.form-control {
 
 .phone-btn {
 	position: absolute;
-	top: -1px;
+	top: 4px;
 	right: 8px;
 	padding: 3px;
 }
@@ -385,17 +385,6 @@ textarea.form-control {
 	min-height: 300px;
 	max-height: 600px;
 	overflow: auto;
-
-	table {
-		width: 100%;
-		border-collapse: collapse;
-
-		th,
-		td {
-			border: 1px solid var(--border-color);
-			padding: var(--padding-sm);
-		}
-	}
 }
 
 .markdown-toggle,

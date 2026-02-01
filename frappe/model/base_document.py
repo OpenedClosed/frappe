@@ -3,7 +3,7 @@
 import datetime
 import json
 import weakref
-from types import MappingProxyType
+from functools import cached_property
 from typing import TYPE_CHECKING, TypeVar
 
 import frappe
@@ -23,7 +23,6 @@ from frappe.model.naming import set_new_name
 from frappe.model.utils.link_count import notify_link_count
 from frappe.modules import load_doctype_module
 from frappe.utils import (
-	cached_property,
 	cast_fieldtype,
 	cint,
 	compare,
@@ -34,14 +33,12 @@ from frappe.utils import (
 	sanitize_html,
 	strip_html,
 )
-from frappe.utils.defaults import get_not_null_defaults
 from frappe.utils.html_utils import unescape_html
 
 if TYPE_CHECKING:
 	from frappe.model.document import Document
 
 D = TypeVar("D", bound="Document")
-DatetimeTypes = datetime.date | datetime.datetime | datetime.time | datetime.timedelta
 
 
 max_positive_value = {"smallint": 2**15 - 1, "int": 2**31 - 1, "bigint": 2**63 - 1}
@@ -54,29 +51,20 @@ DOCTYPE_TABLE_FIELDS = [
 	_dict(fieldname="states", options="DocType State"),
 ]
 
-TABLE_DOCTYPES_FOR_DOCTYPE = MappingProxyType({df["fieldname"]: df["options"] for df in DOCTYPE_TABLE_FIELDS})
-
-# child tables cannot have child tables
-TABLE_DOCTYPES_FOR_CHILD_TABLES = MappingProxyType({})
-
+TABLE_DOCTYPES_FOR_DOCTYPE = {df["fieldname"]: df["options"] for df in DOCTYPE_TABLE_FIELDS}
 DOCTYPES_FOR_DOCTYPE = {"DocType", *TABLE_DOCTYPES_FOR_DOCTYPE.values()}
-
-UNPICKLABLE_KEYS = (
-	"meta",
-	"permitted_fieldnames",
-	"_parent_doc",
-	"_weakref",
-	"_table_fieldnames",
-)
 
 
 def get_controller(doctype):
-	"""Return the locally cached **class** object of the given DocType.
-
-	For `custom` type, return `frappe.model.document.Document`.
+	"""
+	Returns the locally cached **class** object of the given DocType.
+	For `custom` type, returns `frappe.model.document.Document`.
 
 	:param doctype: DocType name as string.
 	"""
+
+	if frappe.local.dev_server or frappe.flags.in_migrate:
+		return import_controller(doctype)
 
 	site_controllers = frappe.controllers.setdefault(frappe.local.site, {})
 	if doctype not in site_controllers:
@@ -99,24 +87,16 @@ def import_controller(doctype):
 
 	module_path = None
 	class_overrides = frappe.get_hooks("override_doctype_class")
-
-	module = load_doctype_module(doctype, module_name)
-	classname = doctype.replace(" ", "").replace("-", "")
-	class_ = getattr(module, classname, None)
-
 	if class_overrides and class_overrides.get(doctype):
 		import_path = class_overrides[doctype][-1]
-		module_path, custom_classname = import_path.rsplit(".", 1)
-		custom_module = frappe.get_module(module_path)
-		custom_class_ = getattr(custom_module, custom_classname, None)
-		if not issubclass(custom_class_, class_):
-			original_class_path = frappe.bold(f"{class_.__module__}.{class_.__name__}")
-			frappe.throw(
-				f"{doctype}: {frappe.bold(import_path)} must be a subclass of {original_class_path}",
-				title=_("Invalid Override"),
-			)
-		class_ = custom_class_
+		module_path, classname = import_path.rsplit(".", 1)
+		module = frappe.get_module(module_path)
 
+	else:
+		module = load_doctype_module(doctype, module_name)
+		classname = doctype.replace(" ", "").replace("-", "")
+
+	class_ = getattr(module, classname, None)
 	if class_ is None:
 		raise ImportError(
 			doctype
@@ -130,35 +110,33 @@ def import_controller(doctype):
 	return class_
 
 
-RESERVED_KEYWORDS = frozenset(
-	(
-		"doctype",
-		"meta",
-		"flags",
-		"_weakref",
-		"_parent_doc",
-		"_table_fields",
-		"_doc_before_save",
-		"_table_fieldnames",
-		"permitted_fieldnames",
-		"dont_update_if_missing",
-	)
-)
-
-
 class BaseDocument:
+	_reserved_keywords = frozenset(
+		(
+			"doctype",
+			"meta",
+			"flags",
+			"parent_doc",
+			"_table_fields",
+			"_valid_columns",
+			"_doc_before_save",
+			"_table_fieldnames",
+			"_reserved_keywords",
+			"permitted_fieldnames",
+			"dont_update_if_missing",
+		)
+	)
+
 	def __init__(self, d):
 		if d.get("doctype"):
 			self.doctype = d["doctype"]
 
+		self._table_fieldnames = {df.fieldname for df in self._get_table_fields()}
 		self.update(d)
 		self.dont_update_if_missing = []
 
 		if hasattr(self, "__setup__"):
 			self.__setup__()
-
-	def __json__(self):
-		return self.as_dict(no_nulls=True)
 
 	@cached_property
 	def meta(self):
@@ -168,14 +146,10 @@ class BaseDocument:
 	def permitted_fieldnames(self) -> set[str]:
 		return set(get_permitted_fields(doctype=self.doctype, parenttype=getattr(self, "parenttype", None)))
 
-	@cached_property
-	def _weakref(self):
-		return weakref.ref(self)
-
 	def __getstate__(self):
-		"""Return a copy of `__dict__` excluding unpicklable values like `meta`.
-
+		"""
 		Called when pickling.
+		Returns a copy of `__dict__` excluding unpicklable values like `meta`.
 		More info: https://docs.python.org/3/library/pickle.html#handling-stateful-objects
 		"""
 
@@ -188,9 +162,9 @@ class BaseDocument:
 	def remove_unpicklable_values(self, state):
 		"""Remove unpicklable values before pickling"""
 
-		for key in UNPICKLABLE_KEYS:
-			if key in state:
-				del state[key]
+		state.pop("meta", None)
+		state.pop("permitted_fieldnames", None)
+		state.pop("_parent_doc", None)
 
 	def update(self, d):
 		"""Update multiple fields of a doctype using a dictionary of key-value pairs.
@@ -200,24 +174,15 @@ class BaseDocument:
 		                "user": "admin",
 		                "balance": 42000
 		        })
-
-		Developer Note: Logic in the set method is re-implemented here for perf
 		"""
 
-		self.__dict__.update(key_val for key_val in d.items() if key_val[0] not in RESERVED_KEYWORDS)
-		if not self._table_fieldnames or self.flags.get("ignore_children", False):
-			return self
+		# set name first, as it is used a reference in child document
+		if "name" in d:
+			self.name = d["name"]
 
-		__dict = self.__dict__
-		for key in self._table_fieldnames:
-			if key not in __dict:
-				continue
-
-			value = __dict[key]
-			__dict[key] = []
-
-			if value:
-				self.extend(key, value)
+		as_value = not self._table_fieldnames or self.flags.get("ignore_children", False)
+		for key, value in d.items():
+			self.set(key, value, as_value=as_value)
 
 		return self
 
@@ -261,7 +226,7 @@ class BaseDocument:
 		return self.get(key, filters=filters, limit=1)[0]
 
 	def set(self, key, value, as_value=False):
-		if key in RESERVED_KEYWORDS:
+		if key in self._reserved_keywords:
 			return
 
 		if not as_value and key in self._table_fieldnames:
@@ -299,19 +264,16 @@ class BaseDocument:
 
 		if position == -1:
 			table.append(d)
-
-			if not getattr(d, "idx", False):
-				d.idx = len(table)
 		else:
 			# insert at specific position
 			table.insert(position, d)
 
 			# re number idx
-			for i, _d in enumerate(table, 1):
-				_d.idx = i
+			for i, _d in enumerate(table):
+				_d.idx = i + 1
 
 		# reference parent document but with weak reference, parent_doc will be deleted if self is garbage collected.
-		d._parent_doc = self._weakref
+		d.parent_doc = weakref.ref(self)
 
 		return d
 
@@ -319,10 +281,10 @@ class BaseDocument:
 	def parent_doc(self):
 		parent_doc_ref = getattr(self, "_parent_doc", None)
 
-		if isinstance(parent_doc_ref, weakref.ReferenceType):
-			return parent_doc_ref()
-		elif isinstance(parent_doc_ref, BaseDocument):
+		if isinstance(parent_doc_ref, BaseDocument):
 			return parent_doc_ref
+		elif isinstance(parent_doc_ref, weakref.ReferenceType):
+			return parent_doc_ref()
 
 	@parent_doc.setter
 	def parent_doc(self, value):
@@ -342,9 +304,8 @@ class BaseDocument:
 			self.append(key, v)
 
 	def remove(self, doc):
-		"""Usage: from the parent doc, pass the child table doc to remove that child doc from the
-		child table, thus removing it from the parent doc
-		"""
+		# Usage: from the parent doc, pass the child table doc
+		# to remove that child doc from the child table, thus removing it from the parent doc
 		if doc.get("parentfield"):
 			self.get(doc.parentfield).remove(doc)
 
@@ -353,42 +314,30 @@ class BaseDocument:
 				_d.idx = i + 1
 
 	def _init_child(self, value, key):
-		if isinstance(value, BaseDocument):
-			child = value
-		else:
-			doctype = self._table_fieldnames.get(key)
-			if not doctype:
+		if not isinstance(value, BaseDocument):
+			if not (doctype := self.get_table_field_doctype(key)):
 				raise AttributeError(key)
 
 			value["doctype"] = doctype
-			controller = get_controller(doctype)
-			child = controller.__new__(controller)
-			child._table_fieldnames = TABLE_DOCTYPES_FOR_CHILD_TABLES
-			child.__init__(value)
+			value = get_controller(doctype)(value)
 
-		__dict = child.__dict__
-		__dict["parent"] = self.name
-		__dict["parenttype"] = self.doctype
-		__dict["parentfield"] = key
+		value.parent = self.name
+		value.parenttype = self.doctype
+		value.parentfield = key
 
-		if __dict.get("docstatus") is None:
-			__dict["docstatus"] = DocStatus.DRAFT
+		if value.__dict__.get("docstatus") is None:
+			value.__dict__["docstatus"] = DocStatus.DRAFT
 
-		if not __dict.get("name"):
-			__dict["__islocal"] = 1
-			__dict["__temporary_name"] = frappe.generate_hash(length=10)
+		if not getattr(value, "idx", None):
+			if table := getattr(self, key, None):
+				value.idx = len(table) + 1
+			else:
+				value.idx = 1
 
-		return child
+		if not getattr(value, "name", None):
+			value.__dict__["__islocal"] = 1
 
-	@cached_property
-	def _table_fieldnames(self) -> dict:
-		if self.doctype == "DocType":
-			return TABLE_DOCTYPES_FOR_DOCTYPE
-
-		if self.doctype in DOCTYPES_FOR_DOCTYPE:
-			return TABLE_DOCTYPES_FOR_CHILD_TABLES
-
-		return self.meta._table_doctypes
+		return value
 
 	def _get_table_fields(self):
 		"""
@@ -410,9 +359,8 @@ class BaseDocument:
 	) -> _dict:
 		d = _dict()
 		field_values = self.__dict__
-		field_map = self.meta._fields
 
-		for fieldname in self.meta.get_valid_fields():
+		for fieldname in self.meta.get_valid_columns():
 			value = field_values.get(fieldname)
 
 			# if no need for sanitization and value is None, continue
@@ -420,7 +368,7 @@ class BaseDocument:
 				d[fieldname] = None
 				continue
 
-			df = field_map.get(fieldname)
+			df = self.meta.get_field(fieldname)
 			is_virtual_field = getattr(df, "is_virtual", False)
 
 			if df:
@@ -440,39 +388,33 @@ class BaseDocument:
 							eval_locals={"doc": self},
 						)
 
-				fieldtype = df.fieldtype
-				if isinstance(value, list) and fieldtype not in table_fields:
+				if isinstance(value, list) and df.fieldtype not in table_fields:
 					frappe.throw(_("Value for {0} cannot be a list").format(_(df.label, context=df.parent)))
 
-				if fieldtype == "Check":
+				if df.fieldtype == "Check":
 					value = 1 if cint(value) else 0
 
-				elif fieldtype == "Int" and not isinstance(value, int):
+				elif df.fieldtype == "Int" and not isinstance(value, int):
 					value = cint(value)
 
-				elif fieldtype == "JSON" and isinstance(value, dict):
+				elif df.fieldtype == "JSON" and isinstance(value, dict):
 					value = json.dumps(value, separators=(",", ":"))
 
-				elif fieldtype in float_like_fields and not isinstance(value, float):
+				elif df.fieldtype in float_like_fields and not isinstance(value, float):
 					value = flt(value)
 
-				elif (fieldtype in datetime_fields and value == "") or (
+				elif (df.fieldtype in datetime_fields and value == "") or (
 					getattr(df, "unique", False) and cstr(value).strip() == ""
 				):
 					value = None
 
-			if convert_dates_to_str and isinstance(value, DatetimeTypes):
+			if convert_dates_to_str and isinstance(
+				value, datetime.datetime | datetime.date | datetime.time | datetime.timedelta
+			):
 				value = str(value)
 
 			if ignore_nulls and not is_virtual_field and value is None:
 				continue
-
-			# If the docfield is not nullable - set a default non-null value
-			if value is None and getattr(df, "not_nullable", False):
-				if df.default:
-					value = df.default
-				else:
-					value = get_not_null_defaults(df.fieldtype)
 
 			d[fieldname] = value
 
@@ -484,32 +426,27 @@ class BaseDocument:
 		without worrying about whether or not they have values
 		"""
 
-		if not self._table_fieldnames:
-			return
-
-		__dict = self.__dict__
-
 		for fieldname in self._table_fieldnames:
-			if __dict.get(fieldname) is None:
-				__dict[fieldname] = []
+			if self.__dict__.get(fieldname) is None:
+				self.__dict__[fieldname] = []
 
 	def init_valid_columns(self):
-		__dict = self.__dict__
+		for key in default_fields:
+			if key not in self.__dict__:
+				self.__dict__[key] = None
 
-		if __dict.get("docstatus") is None:
-			__dict["docstatus"] = DocStatus.DRAFT
-
-		if __dict.get("idx") is None:
-			__dict["idx"] = 0
+			if self.__dict__[key] is None:
+				if key == "docstatus":
+					self.__dict__[key] = DocStatus.DRAFT
+				elif key == "idx":
+					self.__dict__[key] = 0
 
 		for key in self.get_valid_columns():
-			if key not in __dict:
-				__dict[key] = None
+			if key not in self.__dict__:
+				self.__dict__[key] = None
 
 	def get_valid_columns(self) -> list[str]:
-		valid_columns_cache = frappe.local.valid_columns
-
-		if self.doctype not in valid_columns_cache:
+		if self.doctype not in frappe.local.valid_columns:
 			if self.doctype in DOCTYPES_FOR_DOCTYPE:
 				from frappe.model.meta import get_table_columns
 
@@ -517,9 +454,9 @@ class BaseDocument:
 			else:
 				valid = self.meta.get_valid_columns()
 
-			valid_columns_cache[self.doctype] = valid
+			frappe.local.valid_columns[self.doctype] = valid
 
-		return valid_columns_cache[self.doctype]
+		return frappe.local.valid_columns[self.doctype]
 
 	def is_new(self) -> bool:
 		return self.get("__islocal")
@@ -593,17 +530,17 @@ class BaseDocument:
 		return frappe.as_json(self.as_dict())
 
 	def get_table_field_doctype(self, fieldname):
-		return self._table_fieldnames.get(fieldname)
+		try:
+			return self.meta.get_field(fieldname).options
+		except AttributeError:
+			if self.doctype == "DocType" and (table_doctype := TABLE_DOCTYPES_FOR_DOCTYPE.get(fieldname)):
+				return table_doctype
+
+			raise
 
 	def get_parentfield_of_doctype(self, doctype):
-		return next(
-			(
-				fieldname
-				for fieldname, child_doctype in self._table_fieldnames.items()
-				if child_doctype == doctype
-			),
-			None,
-		)
+		fieldname = [df.fieldname for df in self.meta.get_table_fields() if df.options == doctype]
+		return fieldname[0] if fieldname else None
 
 	def db_insert(self, ignore_if_duplicate=False):
 		"""INSERT the document (with valid columns) in the database.
@@ -714,7 +651,7 @@ class BaseDocument:
 				doc.db_update()
 
 	def show_unique_validation_message(self, e):
-		if frappe.db.db_type == "mariadb":
+		if frappe.db.db_type != "postgres":
 			fieldname = str(e).split("'")[-2]
 			label = None
 
@@ -733,7 +670,7 @@ class BaseDocument:
 
 	def get_field_name_by_key_name(self, key_name):
 		"""MariaDB stores a mapping between `key_name` and `column_name`.
-		Return the `column_name` associated with the `key_name` passed.
+		This function returns the `column_name` associated with the `key_name` passed
 
 		Args:
 		        key_name (str): The name of the database index.
@@ -741,7 +678,7 @@ class BaseDocument:
 		Raises:
 		        IndexError: If the key is not found in the table.
 
-		Return:
+		Returns:
 		        str: The column name associated with the key.
 		"""
 		return frappe.db.sql(
@@ -760,17 +697,17 @@ class BaseDocument:
 		)[0].get("Column_name")
 
 	def get_label_from_fieldname(self, fieldname):
-		"""Return the associated label for fieldname.
+		"""Returns the associated label for fieldname
 
 		Args:
 		        fieldname (str): The fieldname in the DocType to use to pull the label.
 
-		Return:
+		Returns:
 		        str: The label associated with the fieldname, if found, otherwise `None`.
 		"""
 		df = self.meta.get_field(fieldname)
 		if df:
-			return _(df.label) if df.label else None
+			return df.label
 
 	def update_modified(self):
 		"""Update modified timestamp"""
@@ -800,13 +737,18 @@ class BaseDocument:
 
 		def get_msg(df):
 			if df.fieldtype in table_fields:
-				return _("Error: Data missing in table {0}").format(_(df.label, context=df.parent))
+				return "{}: {}: {}".format(
+					_("Error"), _("Data missing in table"), _(df.label, context=df.parent)
+				)
 
 			# check if parentfield exists (only applicable for child table doctype)
 			elif self.get("parentfield"):
-				return _("Error: {0} Row #{1}: Value missing for: {2}").format(
+				return "{}: {} {} #{}: {}: {}".format(
+					_("Error"),
 					frappe.bold(_(self.doctype)),
+					_("Row"),
 					self.idx,
+					_("Value missing for"),
 					_(df.label, context=df.parent),
 				)
 
@@ -822,8 +764,6 @@ class BaseDocument:
 				return True
 			elif df.fieldtype == "Code" and df.options == "HTML" and has_text_or_img_tag:
 				return True
-			elif df.fieldtype == "Check":
-				return True  # Checkboxes can't be mandatory, they're 0 by default
 			else:
 				return has_text_content
 
@@ -842,9 +782,7 @@ class BaseDocument:
 		return missing
 
 	def get_invalid_links(self, is_submittable=False):
-		"""Return list of invalid links and also update fetch values if not set."""
-
-		is_submittable = is_submittable or self.meta.is_submittable
+		"""Returns list of invalid links and also updates fetch values if not set"""
 
 		def get_msg(df, docname):
 			# check if parentfield exists (only applicable for child table doctype)
@@ -858,81 +796,70 @@ class BaseDocument:
 
 		for df in self.meta.get_link_fields() + self.meta.get("fields", {"fieldtype": ("=", "Dynamic Link")}):
 			docname = self.get(df.fieldname)
-			if not docname:
-				continue
 
-			assert isinstance(docname, str | int) or (
-				isinstance(docname, list | tuple | set) and len(docname) == 1
-			), f"Unexpected value for field {df.fieldname}: {docname}"
+			if docname:
+				if df.fieldtype == "Link":
+					doctype = df.options
+					if not doctype:
+						frappe.throw(_("Options not set for link field {0}").format(df.fieldname))
+				else:
+					doctype = self.get(df.options)
+					if not doctype:
+						frappe.throw(_("{0} must be set first").format(self.meta.get_label(df.options)))
+					invalidate_distinct_link_doctypes(df.parent, df.options, doctype)
 
-			if df.fieldtype == "Link":
-				doctype = df.options
-				if not doctype:
-					frappe.throw(_("Options not set for link field {0}").format(df.fieldname))
-			else:
-				assert df.fieldtype == "Dynamic Link"
-				doctype = self.get(df.options)
-				if not doctype:
-					frappe.throw(_("{0} must be set first").format(_(self.meta.get_label(df.options))))
-				invalidate_distinct_link_doctypes(df.parent, df.options, doctype)
-
-			meta = frappe.get_meta(doctype)
-			if not meta.istable:
-				notify_link_count(doctype, docname)
-
-			check_docstatus = is_submittable and frappe.get_meta(doctype).is_submittable
-
-			# get a map of values ot fetch along with this link query
-			# that are mapped as link_fieldname.source_fieldname in Options of
-			# Readonly or Data or Text type fields
-			fields_to_fetch = [
-				_df
-				for _df in self.meta.get_fields_to_fetch(df.fieldname)
-				if not _df.get("fetch_if_empty")
-				or (_df.get("fetch_if_empty") and not self.get(_df.fieldname))
-			]
-			values_to_fetch = (
-				"name",
-				*(_df.fetch_from.split(".")[-1] for _df in fields_to_fetch),
-			)
-			if check_docstatus:
-				values_to_fetch += ("docstatus",)
-
-			if not meta.get("is_virtual"):
-				values = frappe.db.get_value(
-					doctype, docname, values_to_fetch, as_dict=True, cache=True, order_by=None
-				)
-				if not values:  # NOTE: DB Value cache does negative caching, which is hard to remove now.
-					values = frappe.db.get_value(
-						doctype, docname, values_to_fetch, as_dict=True, order_by=None
-					)
-			else:
-				values = frappe.get_doc(doctype, docname).as_dict()
-
-			# fallback to dict with field_to_fetch=None if link field value is not found
-			# (for compatibility, `values` must have same data type)
-			values = values or _dict.fromkeys(values_to_fetch, None)
-
-			if getattr(meta, "issingle", 0):
-				values.name = doctype
-
-			if not df.get("is_virtual"):
 				# MySQL is case insensitive. Preserve case of the original docname in the Link Field.
-				setattr(self, df.fieldname, values.name)
 
-			for _df in fields_to_fetch:
-				if self.is_new() or not self.docstatus.is_submitted() or _df.allow_on_submit:
-					self.set_fetch_from_value(doctype, _df, values)
+				# get a map of values ot fetch along with this link query
+				# that are mapped as link_fieldname.source_fieldname in Options of
+				# Readonly or Data or Text type fields
 
-			if not values.name:
-				invalid_links.append((df.fieldname, docname, get_msg(df, docname)))
+				meta = frappe.get_meta(doctype)
+				fields_to_fetch = [
+					_df
+					for _df in self.meta.get_fields_to_fetch(df.fieldname)
+					if not _df.get("fetch_if_empty")
+					or (_df.get("fetch_if_empty") and not self.get(_df.fieldname))
+				]
+				if not meta.get("is_virtual"):
+					if not fields_to_fetch:
+						# cache a single value type
+						values = _dict(name=frappe.db.get_value(doctype, docname, "name", cache=True))
+					else:
+						values_to_fetch = ["name"] + [
+							_df.fetch_from.split(".")[-1] for _df in fields_to_fetch
+						]
 
-			elif (
-				df.fieldname != "amended_from"
-				and check_docstatus
-				and DocStatus(values.docstatus or 0).is_cancelled()
-			):
-				cancelled_links.append((df.fieldname, docname, get_msg(df, docname)))
+						# don't cache if fetching other values too
+						values = frappe.db.get_value(doctype, docname, values_to_fetch, as_dict=True)
+
+				if getattr(meta, "issingle", 0):
+					values.name = doctype
+
+				if meta.get("is_virtual"):
+					values = frappe.get_doc(doctype, docname).as_dict()
+
+				if values:
+					if not df.get("is_virtual"):
+						setattr(self, df.fieldname, values.name)
+
+					for _df in fields_to_fetch:
+						if self.is_new() or not self.docstatus.is_submitted() or _df.allow_on_submit:
+							self.set_fetch_from_value(doctype, _df, values)
+
+					if not meta.istable:
+						notify_link_count(doctype, docname)
+
+					if not values.name:
+						invalid_links.append((df.fieldname, docname, get_msg(df, docname)))
+
+					elif (
+						df.fieldname != "amended_from"
+						and (is_submittable or self.meta.is_submittable)
+						and frappe.get_meta(doctype).is_submittable
+						and DocStatus(frappe.db.get_value(doctype, docname, "docstatus") or 0).is_cancelled()
+					):
+						cancelled_links.append((df.fieldname, docname, get_msg(df, docname)))
 
 		return invalid_links, cancelled_links
 
@@ -964,7 +891,7 @@ class BaseDocument:
 			return
 
 		for df in self.meta.get_select_fields():
-			if df.fieldname == "naming_series" or not self.get(df.fieldname) or not df.options:
+			if df.fieldname == "naming_series" or not (self.get(df.fieldname) and df.options):
 				continue
 
 			options = (df.options or "").split("\n")
@@ -977,7 +904,7 @@ class BaseDocument:
 			self.set(df.fieldname, cstr(self.get(df.fieldname)).strip())
 			value = self.get(df.fieldname)
 
-			if value not in options and not (frappe.in_test and value.startswith("_T-")):
+			if value not in options and not (frappe.flags.in_test and value.startswith("_T-")):
 				# show an elaborate message
 				prefix = _("Row #{0}:").format(self.idx) if self.get("parentfield") else ""
 				label = _(self.meta.get_label(df.fieldname))
@@ -990,25 +917,13 @@ class BaseDocument:
 				)
 
 	def _validate_data_fields(self):
-		from frappe.utils import (
-			split_emails,
-			validate_email_address,
-			validate_name,
-			validate_phone_number,
-			validate_phone_number_with_country_code,
-			validate_url,
-		)
-
+		# data_field options defined in frappe.model.data_field_options
 		for phone_field in self.meta.get_phone_fields():
 			phone = self.get(phone_field.fieldname)
-			validate_phone_number_with_country_code(phone, phone_field.fieldname)
+			frappe.utils.validate_phone_number_with_country_code(phone, phone_field.fieldname)
 
-		# data_field options defined in frappe.model.data_field_options
 		for data_field in self.meta.get_data_fields():
 			data = self.get(data_field.fieldname)
-			if not data:
-				continue
-
 			data_field_options = data_field.get("options")
 			old_fieldtype = data_field.get("oldfieldtype")
 
@@ -1018,18 +933,23 @@ class BaseDocument:
 			if data_field_options == "Email":
 				if (self.owner in frappe.STANDARD_USERS) and (data in frappe.STANDARD_USERS):
 					continue
-
-				for email_address in split_emails(data):
-					validate_email_address(email_address, throw=True)
+				for email_address in frappe.utils.split_emails(data):
+					frappe.utils.validate_email_address(email_address, throw=True)
 
 			if data_field_options == "Name":
-				validate_name(data, throw=True)
+				frappe.utils.validate_name(data, throw=True)
 
 			if data_field_options == "Phone":
-				validate_phone_number(data, throw=True)
+				frappe.utils.validate_phone_number(data, throw=True)
 
 			if data_field_options == "URL":
-				validate_url(data, throw=True)
+				if not data:
+					continue
+
+				frappe.utils.validate_url(data, throw=True)
+
+			if data_field_options == "IBAN" and data:
+				frappe.utils.validate_iban(data, throw=True)
 
 	def _validate_constants(self):
 		if frappe.flags.in_import or self.is_new() or self.flags.ignore_validate_constants:
@@ -1051,7 +971,7 @@ class BaseDocument:
 
 			if self.get(fieldname) != value:
 				frappe.throw(
-					_("Value cannot be changed for {0}").format(_(self.meta.get_label(fieldname))),
+					_("Value cannot be changed for {0}").format(self.meta.get_label(fieldname)),
 					frappe.CannotChangeConstantError,
 				)
 
@@ -1237,7 +1157,7 @@ class BaseDocument:
 		return "".join(set(pwd)) == "*"
 
 	def precision(self, fieldname, parentfield=None) -> int | None:
-		"""Return float precision for a particular field (or get global default).
+		"""Returns float precision for a particular field (or get global default).
 
 		:param fieldname: Fieldname for which precision is required.
 		:param parentfield: If fieldname is in child table."""
@@ -1299,7 +1219,7 @@ class BaseDocument:
 		return format_value(val, df=df, doc=doc, currency=currency, format=format)
 
 	def is_print_hide(self, fieldname, df=None, for_print=True):
-		"""Return True if fieldname is to be hidden for print.
+		"""Returns true if fieldname is to be hidden for print.
 
 		Print Hide can be set via the Print Format Builder or in the controller as a list
 		of hidden fields. Example
@@ -1328,8 +1248,7 @@ class BaseDocument:
 		return print_hide
 
 	def in_format_data(self, fieldname):
-		"""Return True if shown via Print Format::`format_data` property.
-
+		"""Returns True if shown via Print Format::`format_data` property.
 		Called from within standard print format."""
 		doc = getattr(self, "parent_doc", self)
 

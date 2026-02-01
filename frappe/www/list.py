@@ -13,9 +13,8 @@ no_cache = 1
 
 
 def get_context(context, **dict_params):
-	"""Return context for a list standard list page.
-
-	Also update `get_list_context` from the doctype module file."""
+	"""Returns context for a list standard list page.
+	Will also update `get_list_context` from the doctype module file"""
 	frappe.local.form_dict.update(dict_params)
 	doctype = frappe.local.form_dict.doctype
 	context.parents = [{"route": "me", "title": _("My Account")}]
@@ -28,7 +27,7 @@ def get_context(context, **dict_params):
 
 @frappe.whitelist(allow_guest=True)
 def get(doctype, txt=None, limit_start=0, limit=20, pathname=None, **kwargs):
-	"""Return processed HTML page for a standard listing."""
+	"""Returns processed HTML page for a standard listing."""
 	limit_start = cint(limit_start)
 	raw_result = get_list_data(doctype, txt, limit_start, limit=limit + 1, **kwargs)
 	show_more = len(raw_result) > limit
@@ -56,7 +55,7 @@ def get(doctype, txt=None, limit_start=0, limit=20, pathname=None, **kwargs):
 			new_context.doc = frappe.get_doc(doc.doctype, doc.name)
 			new_context.update(new_context.doc.as_dict())
 
-		if not frappe.in_test:
+		if not frappe.flags.in_test:
 			pathname = pathname or frappe.local.request.path
 			new_context["pathname"] = pathname.strip("/ ")
 		new_context.update(list_context)
@@ -78,7 +77,7 @@ def get(doctype, txt=None, limit_start=0, limit=20, pathname=None, **kwargs):
 def get_list_data(
 	doctype, txt=None, limit_start=0, fields=None, cmd=None, limit=20, web_form_name=None, **kwargs
 ):
-	"""Return processed HTML page for a standard listing."""
+	"""Returns processed HTML page for a standard listing."""
 	limit_start = cint(limit_start)
 
 	if frappe.is_table(doctype):
@@ -108,7 +107,7 @@ def get_list_data(
 		filters=filters,
 		limit_start=limit_start,
 		limit_page_length=limit,
-		order_by=list_context.order_by or "creation desc",
+		order_by=list_context.order_by or "modified desc",
 	)
 
 	# allow guest if flag is set
@@ -197,7 +196,7 @@ def get_list_context(context, doctype, web_form_name=None):
 
 	# get context from web form module
 	if web_form_name:
-		web_form = frappe.get_lazy_doc("Web Form", web_form_name)
+		web_form = frappe.get_doc("Web Form", web_form_name)
 		list_context = update_context_from_module(get_web_form_module(web_form), list_context)
 
 	# get path from '/templates/' folder of the doctype
@@ -219,7 +218,6 @@ def get_list(
 	ignore_permissions=False,
 	fields=None,
 	order_by=None,
-	or_filters=None,
 ):
 	meta = frappe.get_meta(doctype)
 	if not filters:
@@ -228,8 +226,7 @@ def get_list(
 	if not fields:
 		fields = "distinct *"
 
-	if or_filters is None:
-		or_filters = []
+	or_filters = []
 
 	if txt:
 		if meta.search_fields:

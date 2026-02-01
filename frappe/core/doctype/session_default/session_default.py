@@ -19,5 +19,4 @@ class SessionDefault(Document):
 		parenttype: DF.Data
 		ref_doctype: DF.Link | None
 	# end: auto-generated types
-
 	pass
