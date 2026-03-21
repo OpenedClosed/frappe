@@ -66,12 +66,12 @@ frappe.ui.ThemeSwitcher = class ThemeSwitcher {
 				// },
 				{
 					name: "light",
-					label: __("QUAM Light"),
+					label: __("EABUILDINGS Light"),
 					info: __("Light Theme"),
 				},
 				{
 					name: "dark",
-					label: __("QUAM Night"),
+					label: __("EABUILDINGS Night"),
 					info: __("Dark Theme"),
 				},
 				{
